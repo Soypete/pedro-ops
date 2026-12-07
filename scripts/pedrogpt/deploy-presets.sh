@@ -94,7 +94,7 @@ if [[ "$RESTART_ONLY" == "false" ]]; then
     && sudo install -m 0644 /tmp/llama-server-models.ini $REMOTE_PRESET_FILE \
     && printf '%s\n' \
         '[Unit]' \
-        'Description=llama.cpp Server (router: qwen3.6-27b-mtp + qwen3.8-27b)' \
+        'Description=llama.cpp Server (router: qwen4-35b-a3b + qwen3.8-27b)' \
         'After=network-online.target' \
         'Wants=network-online.target' \
         '' \
@@ -126,8 +126,8 @@ if ssh -tt "$REMOTE_HOST" "sudo systemctl is-active --quiet $SERVICE_NAME"; then
   echo ""
   echo "=== $SERVICE_NAME active on $REMOTE_HOST ==="
   echo "Health:  curl http://$REMOTE_HOST:8000/health"
-  echo "Models:  curl http://$REMOTE_HOST:8000/v1/models | jq '.data[].id'   # -> qwen3.6-27b-mtp, qwen3.8-27b"
-  echo "Metrics: curl '"'"'http://$REMOTE_HOST:8000/metrics?model=qwen3.6-27b-mtp&autoload=false'"'"'"
+  echo "Models:  curl http://$REMOTE_HOST:8000/v1/models | jq '.data[].id'   # -> qwen4-35b-a3b, qwen3.8-27b"
+  echo "Metrics: curl '"'"'http://$REMOTE_HOST:8000/metrics?model=qwen4-35b-a3b&autoload=false'"'"'"
   echo "Logs:    ssh $REMOTE_HOST sudo journalctl -u $SERVICE_NAME -f"
 else
   echo "ERROR: $SERVICE_NAME failed to start"

@@ -7,16 +7,18 @@ The server runs in **router mode**, serving **two** models. Callers pick one per
 
 | API id | Model | MTP | ctx | Resident |
 |---|---|---|---|---|
-| `qwen3.6-27b-mtp` | Qwen3.6-27B-MTP | yes (~1.4–2.2x, no quality loss) | 216064 | loads on startup |
-| `qwen3.8-27b` | Qwen3.8-27B (dense) | no | 262144 | loads on demand |
+| `qwen4-35b-a3b` | Qwen4-35B-A3B (MoE) | off (crashes, llama.cpp #33673) | 262144, 1 slot | loads on demand |
+| `qwen3.8-27b` | Qwen3.8-27B (dense) | no | 2 slots at 131072 each | loads on startup |
 
-**Only one is resident at a time.** `qwen3.6-27b-mtp` alone measures 27.9 GB of 32.6 GB VRAM, and two
-27B Q4 models are 35.5 GB of weights before any KV cache — they cannot coexist at any context size.
-`--models-max 1` makes them swap, which costs ~18 GB of I/O on the first request after a switch but
+**Only one is resident at a time.** `qwen4-35b-a3b` alone uses 30952 of 32607 MiB of VRAM and
+`qwen3.8-27b` ~27400, so they cannot coexist.
+`--models-max 1` makes them swap, which costs ~18-25 GB of I/O on the first request after a switch but
 lets each keep its full context.
 
-MTP requires a single request stream (`--parallel 1`). That is a *per-model* setting and does not
-prevent router mode: each model runs as its own child process.
+Requests over 131072 tokens must go to `qwen4-35b-a3b`; `qwen3.8-27b` rejects them.
+
+**CUDA graphs are off** (`GGML_CUDA_DISABLE_GRAPHS=1` in `run-server.sh`). With them on, model
+processes segfault inside `libcuda.so`; see "Common errors" below.
 
 The service is launched by `/opt/llama.cpp/run-server.sh` from `/etc/llama-server.env`, with
 per-model tuning in `/etc/llama-server-models.ini` (source: `presets/router.ini`). See
@@ -31,7 +33,7 @@ graph crashes the MTP spec-decoding graph on load. So serving is split:
 
 | Server | Where | Model | Purpose |
 |--------|-------|-------|---------|
-| **chat** | `pedrogpt:8000` (this guide) | `qwen3.6-27b-mtp` (MTP) | chat completions — **no embeddings** |
+| **chat** | `pedrogpt:8000` (this guide) | `qwen4-35b-a3b`, `qwen3.8-27b` | chat completions — **no embeddings** |
 | **embeddings** | sidecar in the twitch-bot pod, `localhost:8081` | `nomic-embed-text` (768-dim) | `/v1/embeddings` for mem-palace / FAQ |
 
 The embeddings sidecar is a CPU-only llama.cpp build (`--embeddings --pooling mean`); see
@@ -44,7 +46,7 @@ Base URL: `http://pedrogpt:8000`
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/health` | GET | Server health — returns `{"status":"ok"}` when ready |
-| `/v1/models` | GET | List the model (`qwen3.6-27b-mtp`) |
+| `/v1/models` | GET | List the models and their load status |
 | `/v1/chat/completions` | POST | OpenAI-compatible chat completions |
 | `/metrics` | GET | Prometheus metrics |
 
@@ -64,22 +66,23 @@ curl http://pedrogpt:8000/v1/models | jq '.data[].id'
 
 Expected output (router mode serves both):
 ```
-"qwen3.6-27b-mtp"
+"qwen4-35b-a3b"
 "qwen3.8-27b"
+...
 ```
 
 ---
 
 ## Calling the model
 
-There is one model id: **`qwen3.6-27b-mtp`**. Pass it in the `"model"` field (OpenAI-compatible).
+Pass a model id from the table above in the `"model"` field (OpenAI-compatible).
 
 ```bash
-# Chat / reasoning / coding — one tuned model for everything
+# Chat / reasoning / coding
 curl http://pedrogpt:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "qwen3.6-27b-mtp",
+    "model": "qwen4-35b-a3b",
     "messages": [{"role": "user", "content": "write a Go HTTP server"}],
     "max_tokens": 500
   }'
@@ -117,13 +120,13 @@ Add `"stream": true` to get token-by-token responses:
 curl http://pedrogpt:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "qwen3.6-27b-mtp",
+    "model": "qwen4-35b-a3b",
     "messages": [{"role": "user", "content": "write a story"}],
     "stream": true
   }'
 ```
 
-> **Note:** Qwen3.6 has a thinking mode that emits `reasoning_content` before `content`. The server
+> **Note:** Qwen4 has a thinking mode that emits `reasoning_content` before `content`. The server
 > launches with `--chat-template-kwargs '{"enable_thinking":false}'` to keep responses direct; pass
 > `chat_template_kwargs: {"enable_thinking": true}` per request to re-enable it, and use
 > `max_tokens >= 500` so reasoning output isn't truncated.
@@ -150,7 +153,9 @@ ssh soypete@pedrogpt "sudo journalctl -u llama-server -f"
 | Error | Cause | Fix |
 |-------|-------|-----|
 | `activating (auto-restart)` | Service crash loop | Check `journalctl -u llama-server -n 50` |
-| `model not found` | Wrong model id in API request | Use `qwen3.6-27b-mtp` (the `--alias`) |
+| `model not found` | Wrong model id in API request | Use an id from `/v1/models` (the preset section name) |
+| `exited with status 1` with no error before it | Segfault in `libcuda.so` with CUDA graphs on. Confirm: `journalctl -k \| grep 'llama-server.*fault'` | Keep `GGML_CUDA_DISABLE_GRAPHS=1` in `run-server.sh` |
+| `Context size has been exceeded` / request exceeds context | Prompt over 131072 tokens on `qwen3.8-27b` | Send it to `qwen4-35b-a3b`, or lower the client's context limit |
 | `unknown argument --spec-type` / `invalid spec-type` | Build predates MTP, or wrong spelling | Rebuild from recent master; `llama-server --help \| grep -i spec` (may be `mtp` vs `draft-mtp`) |
 | `--flash-attn: expected value` | Old flag syntax | Use `--flash-attn on` |
 | ~11 tok/s, very slow | Mis-built CUDA backend | Rebuild sm_120 + CUDA 12.8 + `FORCE_CUBLAS=OFF`; see `docs/llama-cpp-build.md` |
@@ -163,12 +168,10 @@ ssh soypete@pedrogpt "sudo journalctl -u llama-server -f"
 ssh soypete@pedrogpt "systemctl cat llama-server"
 ```
 
-### Verify the loaded model and MTP
+### Verify the loaded model
 
 ```bash
-curl http://pedrogpt:8000/v1/models | jq '.data[].id'   # -> qwen3.6-27b-mtp
-# MTP / spec-decoding shows up in the startup logs:
-ssh soypete@pedrogpt "sudo journalctl -u llama-server | grep -i 'spec\|draft\|mtp' | tail"
+curl -s http://pedrogpt:8000/v1/models | jq '.data[] | {id, status: .status.value}'
 ```
 
 ---
@@ -247,7 +250,7 @@ In router mode `/metrics` is proxied to the child and **requires** `?model=`; pl
 returns HTTP 400. `/health` is unaffected.
 
 ```bash
-curl 'http://pedrogpt:8000/metrics?model=qwen3.6-27b-mtp&autoload=false' | grep -E 'llamacpp:'
+curl 'http://pedrogpt:8000/metrics?model=qwen4-35b-a3b&autoload=false' | grep -E 'llamacpp:'
 curl http://pedrogpt:8000/health
 ```
 
@@ -266,7 +269,7 @@ ssh soypete@pedrogpt "nvidia-smi --query-gpu=memory.used,memory.free,memory.tota
 | `/opt/llama.cpp/` | llama.cpp build (CUDA 12.8, sm_120) |
 | `/opt/llama.cpp/build/bin/llama-server` | server binary |
 | `/opt/llama.cpp/run-server.sh` | launcher wrapper (starts the router; no `-m`) |
-| `/opt/models/qwen3.6-27b-mtp/` | Qwen3.6-27B MTP GGUF |
+| `/opt/models/qwen4-35b-a3b/` | Qwen4-35B-A3B GGUF (weights + Engram table) |
 | `/opt/models/qwen3.8-27b/` | Qwen3.8-27B GGUF |
 | `/etc/systemd/system/llama-server.service` | systemd unit (runs `run-server.sh`) |
 | `/etc/llama-server.env` | router config: `MODELS_PRESET`, `MODELS_MAX`, `PORT`, `HF_TOKEN` |

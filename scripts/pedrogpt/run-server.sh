@@ -22,6 +22,17 @@ export HF_HOME="${HF_HOME:-/opt/models/cache}"
 export LLAMA_CACHE="${LLAMA_CACHE:-/opt/models/cache/llama.cpp}"
 export HUGGING_FACE_HUB_TOKEN="${HF_TOKEN:-}"
 
+# Turn CUDA graphs off for every model child (children inherit this environment).
+# With graphs on, llama-server segfaults inside libcuda.so (driver 580.178.04, offset
+# 0x2fa8cf): the cause of the silent qwen3.8-27b exits seen since 2026-10-13, and not fixed
+# by rebuilding llama.cpp. Measured 2026-12-07 on build 13075 with qwen4-35b-a3b, 120-request
+# runs: graphs on crashed 4 of 4, graphs off finished 2 of 2, at ~7% lower tok/s.
+# Other Blackwell (sm_120) users report graph-related GPU hangs with the same workaround:
+# https://github.com/ggml-org/llama.cpp/issues/27330 (open; different symptom).
+# llama.cpp only checks that the variable is set, so "0" also disables graphs: to re-test
+# after a driver upgrade, remove this line.
+export GGML_CUDA_DISABLE_GRAPHS=1
+
 MODELS_PRESET="${MODELS_PRESET:-/etc/llama-server-models.ini}"
 if [[ ! -f "$MODELS_PRESET" ]]; then
   echo "ERROR: models preset not found: $MODELS_PRESET" >&2

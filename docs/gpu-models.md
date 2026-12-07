@@ -8,7 +8,7 @@ lives in the linked runbooks.
 
 | Backend | Hardware | Runtime | Models | Context |
 |---|---|---|---|---|
-| **pedrogpt** | RTX 5090, 32GB VRAM | llama.cpp router mode | `qwen3.6-27b-mtp`, `qwen3.8-27b` | 216064 / 262144 (native max) |
+| **pedrogpt** | RTX 5090, 32GB VRAM | llama.cpp router mode | `qwen4-35b-a3b`, `qwen3.8-27b` | 262144 (1 slot) / 2 slots at 131072 |
 | **spark-f5ea** | 2x DGX Spark, 128GB each (tp=2 over QSFP) | vLLM via `eugr/spark-vllm-docker` recipes | one large MoE at a time | recipe-defined, 500000 for the DeepSeek and GLM recipes |
 
 **Planned on-demand additions to pedrogpt** (drafted in `presets/router.ini`, not

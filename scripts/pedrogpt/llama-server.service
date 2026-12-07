@@ -9,7 +9,7 @@
 # child process per model on demand (--models-max 1, so they swap).
 
 [Unit]
-Description=llama.cpp Server (router: qwen3.6-27b-mtp + qwen3.8-27b)
+Description=llama.cpp Server (router: qwen4-35b-a3b + qwen3.8-27b)
 Documentation=https://github.com/Soypete/pedro-ops
 After=network-online.target
 Wants=network-online.target
