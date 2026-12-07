@@ -27,7 +27,7 @@ externalTargets:
 # the `name` must match the INI section name exactly (it is the API model id).
 pedrogpt:
   models:
-    - name: qwen3.6-27b-mtp
+    - name: qwen4-35b-a3b
     - name: qwen3.8-27b
 
 discord:

@@ -8,8 +8,8 @@ The live config is **`router.ini`** in this directory, deployed to `/etc/llama-s
 
 | Section / API id | Model | Quant | MTP | ctx | Loads on startup |
 |---|---|---|---|---|---|
-| `qwen3.6-27b-mtp` | Qwen3.6-27B-MTP | UD-Q4_K_XL (~17.9 GB) | yes (baked-in head) | 216064 | yes |
-| `qwen3.8-27b` | Qwen3.8-27B | UD-Q4_K_XL (17.56 GB) | no | 262144 (full native) | no |
+| `qwen4-35b-a3b` | Qwen4-35B-A3B (MoE) | UD-Q4_K_XL (24.7 GB + 11.5 GB Engram, kept off the GPU) | off, see `router.ini` | 262144, 1 slot | no |
+| `qwen3.8-27b` | Qwen3.8-27B | UD-Q4_K_XL (17.56 GB) | no | 262144 split into 2 slots of 131072 | yes |
 | `muse-glimmer-30b` | Muse Glimmer 30B | UD-Q4_K_XL (~17.8 GB) | no | 131072 | no — **drafted, not deployed** |
 | `nemotron-3.5-lightning` | Nemotron 3.5 Lightning 30B-A3B | UD-Q4_K_XL (~18 GB) | no | 262144 | no — **drafted, not deployed** |
 | `gemma-4-26b-a4b-it` | Gemma 4 26B-A4B (MoE, ~4B active) | UD-Q4_K_M (~15.6 GB) | no | 131072 | no — **drafted, not deployed** |
@@ -20,9 +20,13 @@ The last five sections in `router.ini` are staged so the models can be downloade
 Each section's comment holds its `hf download` command. Rebuild llama.cpp past b9802 before deploying
 (Glimmer needs b10353+). See `docs/gpu-models.md`.
 
-Callers pass the id in the `"model"` field of `/v1/chat/completions`. `qwen3.6-27b-mtp` is unchanged
-from single-model mode, so existing callers (OpenWebUI, `benchmark/`, SuperAgentPedro, iam_pedro,
-pedro-bots) need no changes.
+Callers pass the id in the `"model"` field of `/v1/chat/completions`. `qwen4-35b-a3b` replaced
+`qwen3.6-27b-mtp` in December 2026. The old id no longer exists, so callers that still send it
+must be updated.
+
+**Deploy order:** `qwen4-35b-a3b` needs llama.cpp with PR #33626 (tested on build 13075,
+`c0bdc415b`). Switch the binary before, or together with, `router.ini`. See
+`docs/llama-cpp-build.md`, "Rebuilding while serving".
 
 ## How router mode works
 
@@ -31,7 +35,7 @@ router process serves no model itself and never touches the GPU; it spawns **one
 model** on demand, and each child inherits the router's environment plus its own preset section.
 
 Because children are separate processes, per-model settings genuinely stay per-model. That is why
-`parallel = 1` (required by MTP) on one model does not constrain the other.
+`parallel = 1` on one model does not constrain the other.
 
 ## Where each flag lives
 
@@ -52,12 +56,13 @@ table maps the old `run-server.sh` invocation onto the new layout — use it whe
 | `--ctx-size` | section | per model |
 | `--n-gpu-layers`, `--parallel` | section | per model |
 | `--batch-size`, `--ubatch-size` | section | per model |
-| `--mlock` (b9802) / `--load-mode mmap+mlock` (0.7.0-dev, build 11913+) | section | **model 1 only** (see below). Newer builds reject `mlock` in a preset with `option 'mlock' not recognized`, and the router then refuses to start. |
+| `--mlock` (b9802) / `--load-mode mmap+mlock` (0.7.0-dev, build 11913+) | section | not used now (see below). Newer builds reject `mlock` in a preset with `option 'mlock' not recognized`, and the router then refuses to start. |
 | `--cache-type-k` / `-v` | section | per model |
-| `--spec-type`, `--spec-draft-n-max` | section | **model 1 only** |
-| `--cache-type-k-draft` / `-v-draft` | section | model 1 only |
+| `--spec-type`, `--spec-draft-n-max` | section | not used now |
+| `--override-tensor`, `--lazy-mode`, `--load-mode` | section | `qwen4-35b-a3b` only (Engram offload) |
+| `GGML_CUDA_DISABLE_GRAPHS=1` (environment) | `run-server.sh` | every model |
 | `--temp`, `--top-k`, `--top-p`, `--presence-penalty`, `--min-p` | section | per model |
-| `--chat-template-kwargs` | section | model 1 |
+| `--chat-template-kwargs` | section | per model |
 
 Preset-only keys (not command-line flags): `load-on-startup`, `stop-timeout`.
 
@@ -69,50 +74,40 @@ Precedence, highest first: **CLI args** → **model section** → **`[*]`**.
 ### Why `spec-type` and `mlock` are not in `[*]`
 
 - **`spec-type = draft-mtp`** — Qwen3.8-27B has no draft head. Inheriting this flag makes that child
-  fail on load. MTP flags belong only to `qwen3.6-27b-mtp`.
-- **`mlock`** — locking 17.5 GB of a model that is designed to be evicted fights the swap. Only the
-  startup model locks its weights.
+  fail on load. MTP flags belong only in the section of a model that has a head.
+- **`mlock`** — locking 17.5 GB of a model that is designed to be evicted fights the swap. No model locks its
+  weights now.
 
 ## VRAM: why the models swap instead of coexisting
 
-Measured on the box, single model loaded:
+Measured on the box, one model loaded (card total: 32607 MiB):
 
-```
-$ nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv
-1737, /opt/llama.cpp/build/bin/llama-server, 27952 MiB
-$ nvidia-smi --query-gpu=memory.total,memory.free --format=csv
-32607 MiB, 4104 MiB
-```
-
-`qwen3.6-27b-mtp` at ctx 216064 uses **27.9 GB of 32.6 GB**, leaving 4.1 GB. Model 2's weights alone
-are 17.56 GB.
-
-Reducing context does not rescue it: **17.9 + 17.56 = 35.5 GB of weights exceeds the 32.6 GB card
-before a single KV byte**. Two 27B Q4 models cannot be co-resident on this GPU at any context size.
+| Model | VRAM used |
+|---|---|
+| `qwen4-35b-a3b`, 1 slot, 262144, f16 KV | 30952 MiB, with a 219k-token prompt |
+| `qwen3.8-27b`, 262144 total, q8_0 KV | 27378 MiB (4 shared slots; not re-measured with 2) |
 
 Hence `--models-max 1`. The upside: since only one model is ever resident, **each keeps its full
-context** — there was no need to shrink the 216k window.
+context**.
 
-**The tradeoff is swap latency.** Each switch unloads ~18 GB and reads ~18 GB from disk, so the first
+**The tradeoff is swap latency.** Each switch unloads one model and reads ~18-25 GB from disk, so the first
 request after switching models stalls noticeably (tens of seconds cold). Steady-state throughput on
-either model is unaffected. `load-on-startup = true` on the MTP model means the default model is hot
+either model is unaffected. `load-on-startup = true` on `qwen3.8-27b` means the default model is hot
 after a restart and only the secondary pays a cold start.
 
 ## Context sizing
 
-Both models are trained to **262144** tokens (`n_ctx_train`).
+`qwen4-35b-a3b` is trained to 1048576 tokens and runs one slot at **262144**. That leaves ~1.2 GiB of
+VRAM free, so do not raise it without moving experts to RAM (`n-cpu-moe`).
 
-`qwen3.8-27b` runs at the **full 262144**. That is affordable because only **16 of its 64 layers use
+`qwen3.8-27b` (trained to 262144) has a total of **262144**, split into 2 separate slots of **131072**.
+It was one shared pool until December 2026; a ~245k prompt plus any other request overflowed it and
+failed everything running. That total is affordable because only **16 of its 64 layers use
 full attention** (`full_attention_interval = 4`; the other 48 are `linear_attention` and carry no
 growing KV cache). With 4 KV heads x 256 head_dim and `q8_0` K/V, KV at 262144 is **~8.6 GB**, against
 a ~15 GB budget (32.6 GB card - 17.56 GB weights).
 
-`qwen3.6-27b-mtp` runs at **216064**, below its 262144 training window — this is why the log shows
-`n_ctx_seq (216064) < n_ctx_train (262144) -- the full capacity of the model will not be utilized`.
-Raising it is **unverified**: measured usage is 27.95 GB at 216064, so extrapolating the non-weight
-cost (~46.5 MB per 1k tokens) puts 262144 at **~30.1 GB of 32.6 GB — only ~2.5 GB headroom**.
-
-To test it, change `ctx-size` in that section, redeploy, and watch the load:
+To test a different size, change `ctx-size` in that section, redeploy, and watch the load:
 
 ```bash
 ssh pedrogpt 'nvidia-smi --query-gpu=memory.used,memory.free --format=csv'
@@ -164,8 +159,9 @@ makes short-`max_tokens` calls appear to return an empty reply: the whole budget
 thinking, and the content field comes back empty while `reasoning_content` is populated. We set
 `medium` explicitly in `router.ini`.
 
-**`qwen3.6-27b-mtp`** disables thinking outright with `chat-template-kwargs =
-{"enable_thinking":false}` — a Qwen-template-specific key that predates `reasoning_effort`.
+**`qwen4-35b-a3b`** has thinking turned off by default with `chat-template-kwargs =
+{"enable_thinking":false}`. Its template also takes `reasoning_effort`: `xhigh`, `high` (the model's
+own default), `low` or `off`.
 
 To inspect what any GGUF supports, read its embedded template:
 
@@ -183,7 +179,7 @@ Reference: `tools/server/README.md` (the `--chat-template-kwargs` flag, and the 
 (`model name is missing from the request`):
 
 ```bash
-curl 'http://pedrogpt:8000/metrics?model=qwen3.6-27b-mtp&autoload=false'
+curl 'http://pedrogpt:8000/metrics?model=qwen4-35b-a3b&autoload=false'
 ```
 
 `autoload=false` matters: without it, a 15s Prometheus scrape of the *idle* model would force-load
@@ -198,14 +194,14 @@ outage. Both ScrapeConfigs (`../llama-cpp-scrapeconfig.yaml` and
 ```bash
 curl -s http://pedrogpt:8000/v1/models | jq '.data[].id'     # list + load status
 ../switch-model.sh load   qwen3.8-27b                        # POST /models/load
-../switch-model.sh unload qwen3.6-27b-mtp                    # POST /models/unload
+../switch-model.sh unload qwen4-35b-a3b                    # POST /models/unload
 ```
 
 ## Downloading the models
 
 ```bash
-hf download unsloth/Qwen3.6-27B-MTP-GGUF --include "*UD-Q4_K_XL*" \
-  --local-dir /opt/models/qwen3.6-27b-mtp
+hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-Q4_K_XL/*" \
+  --local-dir /opt/models/qwen4-35b-a3b
 hf download unsloth/Qwen3.8-27B-GGUF --include "Qwen3.8-27B-UD-Q4_K_XL.gguf" \
   --local-dir /opt/models/qwen3.8-27b
 ```

@@ -12,7 +12,7 @@ import (
 // as a custom metric. It is skipped unless PEDROGPT_URL is set, so `go test ./...`
 // stays hermetic in CI.
 //
-//	PEDROGPT_URL=http://pedrogpt:8000/v1 PEDROGPT_MODEL=qwen3.6-27b-mtp \
+//	PEDROGPT_URL=http://pedrogpt:8000/v1 PEDROGPT_MODEL=qwen4-35b-a3b \
 //	  go test -bench=ChatCompletion -benchtime=10x ./scripts/pedrogpt/benchmark/
 func BenchmarkChatCompletion(b *testing.B) {
 	base := os.Getenv("PEDROGPT_URL")
@@ -21,7 +21,7 @@ func BenchmarkChatCompletion(b *testing.B) {
 	}
 	model := os.Getenv("PEDROGPT_MODEL")
 	if model == "" {
-		model = "qwen3.6-27b-mtp"
+		model = "qwen4-35b-a3b"
 	}
 	endpoint := strings.TrimRight(base, "/") + "/chat/completions"
 	const prompt = "Explain how multi-token prediction speeds up LLM inference, in three sentences."

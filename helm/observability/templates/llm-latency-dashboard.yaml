@@ -31,7 +31,7 @@ data:
       },
       "editable": true,
       "graphTooltip": 1,
-      "description": "Compares inference latency between the Spark vLLM cluster (GLM-5.3-Flash-FP4) and pedrogpt llama.cpp (Qwen3.6-27B-MTP, Qwen3.8-27B), as driven from opencode. NOTE: vLLM reports true TTFT histograms; llama.cpp reports only cumulative counters and has no TTFT metric, so cross-backend TTFT is modelled from prefill throughput at a fixed prompt length.",
+      "description": "Compares inference latency between the Spark vLLM cluster (GLM-5.3-Flash-FP4) and pedrogpt llama.cpp (Qwen4-35B-A3B, Qwen3.8-27B), as driven from opencode. NOTE: vLLM reports true TTFT histograms; llama.cpp reports only cumulative counters and has no TTFT metric, so cross-backend TTFT is modelled from prefill throughput at a fixed prompt length.",
       "panels": [
         {
           "datasource": {
@@ -408,7 +408,7 @@ data:
               "range": true
             }
           ],
-          "description": "Generation speed after the first token. For qwen3.6-27b-mtp this includes the MTP speculative-decoding speedup.",
+          "description": "Generation speed after the first token.",
           "fieldConfig": {
             "defaults": {
               "unit": "none",

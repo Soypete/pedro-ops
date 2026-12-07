@@ -10,7 +10,7 @@ model, or flags.
 
 ```bash
 cd scripts/pedrogpt/benchmark
-go run . -url http://pedrogpt:8000/v1 -model qwen3.6-27b-mtp -n 10
+go run . -url http://pedrogpt:8000/v1 -model qwen4-35b-a3b -n 10
 go run . -prompt "Write a Go HTTP server with graceful shutdown." -max-tokens 512
 ```
 
@@ -21,7 +21,7 @@ Flags: `-url`, `-model`, `-n`, `-max-tokens`, `-prompt`, `-warmup`.
 Skips unless `PEDROGPT_URL` is set, so `go test ./...` stays hermetic:
 
 ```bash
-PEDROGPT_URL=http://pedrogpt:8000/v1 PEDROGPT_MODEL=qwen3.6-27b-mtp \
+PEDROGPT_URL=http://pedrogpt:8000/v1 PEDROGPT_MODEL=qwen4-35b-a3b \
   go test -bench=ChatCompletion -benchtime=10x ./scripts/pedrogpt/benchmark/
 ```
 
@@ -32,7 +32,7 @@ For pure model throughput independent of the HTTP server, use `llama-bench` on t
 
 ```bash
 /opt/llama.cpp/build/bin/llama-bench \
-  -m /opt/models/qwen3.6-27b-mtp/<file>.gguf \
+  -m /opt/models/qwen4-35b-a3b/<file>.gguf \
   -fa 1 -d 0,4096,8192,16384,32768 -p 2048 -n 32 -ub 1024 -ngl 99
 ```
 

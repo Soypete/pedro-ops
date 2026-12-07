@@ -272,8 +272,8 @@ via the `"model"` field:
 
 | Model id | Notes |
 |---|---|
-| `qwen3.6-27b-mtp` | default, loads on startup, MTP speculative decoding, ctx 216064 |
-| `qwen3.8-27b` | loads on demand; first request after a switch stalls (~18 GB load) |
+| `qwen3.8-27b` | default, loads on startup, 2 slots at 131072 tokens each |
+| `qwen4-35b-a3b` | loads on demand, 1 slot at 262144; first request after a switch stalls (~25 GB load) |
 
 Config lives in `scripts/pedrogpt/presets/router.ini`; see `scripts/pedrogpt/presets/README.md`.
 
@@ -287,7 +287,7 @@ scripts/pedrogpt/switch-model.sh --host pedrogpt load qwen3.8-27b
 
 # Metrics REQUIRE ?model= in router mode (plain /metrics returns HTTP 400).
 # autoload=false stops a scrape from force-loading an evicted model.
-curl 'http://pedrogpt:8000/metrics?model=qwen3.6-27b-mtp&autoload=false'
+curl 'http://pedrogpt:8000/metrics?model=qwen4-35b-a3b&autoload=false'
 
 # /health needs no ?model=
 curl http://pedrogpt:8000/health

@@ -196,8 +196,8 @@ if [[ ! -f "$ENV_FILE" ]]; then
 # Model preset INI defining every servable model.
 MODELS_PRESET=/etc/llama-server-models.ini
 
-# Max models resident in VRAM at once. MUST stay 1: qwen3.6-27b-mtp alone measures
-# 27.9 GB of 32.6 GB, and two 27B Q4 models are 35.5 GB of weights before any KV cache.
+# Max models resident in VRAM at once. MUST stay 1: qwen4-35b-a3b alone uses
+# 30952 of 32607 MiB, and qwen3.8-27b ~27400.
 # Raising this will OOM the GPU. Past this limit the router LRU-evicts.
 MODELS_MAX=1
 
@@ -267,9 +267,9 @@ echo ""
 echo "=== Setup complete ==="
 echo ""
 echo "Next steps:"
-echo "  1. Download both models (~18 GB each):"
-echo "       hf download unsloth/Qwen3.6-27B-MTP-GGUF --include '*UD-Q4_K_XL*' \\"
-echo "         --local-dir /opt/models/qwen3.6-27b-mtp"
+echo "  1. Download both models (36 GB + 18 GB):"
+echo "       hf download unsloth/Qwen4-35B-A3B-GGUF --include 'UD-Q4_K_XL/*' \\"
+echo "         --local-dir /opt/models/qwen4-35b-a3b"
 echo "       hf download unsloth/Qwen3.8-27B-GGUF --include 'Qwen3.8-27B-UD-Q4_K_XL.gguf' \\"
 echo "         --local-dir /opt/models/qwen3.8-27b"
 echo "     Paths must match the model= keys in the preset INI (step 2)."
@@ -279,8 +279,8 @@ echo "       # from a checkout of pedro-ops, on your workstation:"
 echo "       ./scripts/pedrogpt/deploy-presets.sh --env /tmp/llama-server.env"
 echo "     That installs presets/router.ini to $MODELS_PRESET_PATH."
 echo ""
-echo "  3. Confirm this build has router support and the MTP flag spelling:"
-echo "       $LLAMA_DIR/build/bin/llama-server --help | grep -E -- '--models|spec-type'"
+echo "  3. Confirm this build has router support and the flags Qwen4 needs:"
+echo "       $LLAMA_DIR/build/bin/llama-server --help | grep -E -- '--models|lazy-mode'"
 echo ""
 echo "  4. Start the server:"
 echo "       sudo systemctl start llama-server"
@@ -288,9 +288,9 @@ echo "       sudo systemctl status llama-server"
 echo ""
 echo "  5. Verify both models are registered and metrics work:"
 echo "       curl http://localhost:8000/v1/models | jq '.data[].id'"
-echo "         # -> qwen3.6-27b-mtp, qwen3.8-27b"
+echo "         # -> qwen4-35b-a3b, qwen3.8-27b"
 echo "       curl http://localhost:8000/health                        # 200, no ?model= needed"
-echo "       curl 'http://localhost:8000/metrics?model=qwen3.6-27b-mtp&autoload=false' | head"
+echo "       curl 'http://localhost:8000/metrics?model=qwen4-35b-a3b&autoload=false' | head"
 echo "         # NOTE: plain /metrics returns HTTP 400 in router mode — ?model= is required"
 echo ""
 echo "  Logs: sudo journalctl -u llama-server -f"
