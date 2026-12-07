@@ -17,8 +17,8 @@ lets each keep its full context.
 
 Requests over 131072 tokens must go to `qwen4-35b-a3b`; `qwen3.8-27b` rejects them.
 
-**CUDA graphs are off** (`GGML_CUDA_DISABLE_GRAPHS=1` in `run-server.sh`). With them on, model
-processes segfault inside `libcuda.so`; see "Common errors" below.
+**CUDA graphs are off** (`GGML_CUDA_DISABLE_GRAPHS=1` in `run-server.sh`). Model processes segfault
+inside `libcuda.so`, far more often with graphs on, but occasionally with them off too; see "Common errors" below.
 
 The service is launched by `/opt/llama.cpp/run-server.sh` from `/etc/llama-server.env`, with
 per-model tuning in `/etc/llama-server-models.ini` (source: `presets/router.ini`). See
@@ -154,7 +154,7 @@ ssh soypete@pedrogpt "sudo journalctl -u llama-server -f"
 |-------|-------|-----|
 | `activating (auto-restart)` | Service crash loop | Check `journalctl -u llama-server -n 50` |
 | `model not found` | Wrong model id in API request | Use an id from `/v1/models` (the preset section name) |
-| `exited with status 1` with no error before it | Segfault in `libcuda.so` with CUDA graphs on. Confirm: `journalctl -k \| grep 'llama-server.*fault'` | Keep `GGML_CUDA_DISABLE_GRAPHS=1` in `run-server.sh` |
+| `exited with status 1` with no error before it | Segfault in `libcuda.so`; root cause unknown. Confirm: `journalctl -k \| grep 'llama-server.*fault'` | Keep `GGML_CUDA_DISABLE_GRAPHS=1` in `run-server.sh` (makes it rarer). The router reloads the model on the next request |
 | `Context size has been exceeded` / request exceeds context | Prompt over 131072 tokens on `qwen3.8-27b` | Send it to `qwen4-35b-a3b`, or lower the client's context limit |
 | `unknown argument --spec-type` / `invalid spec-type` | Build predates MTP, or wrong spelling | Rebuild from recent master; `llama-server --help \| grep -i spec` (may be `mtp` vs `draft-mtp`) |
 | `--flash-attn: expected value` | Old flag syntax | Use `--flash-attn on` |
