@@ -75,8 +75,25 @@ kubectl --kubeconfig ~/.foundry/kubeconfig helm list -A
 | external-dns | external-dns | deployed |
 | velero | velero | deployed |
 | seaweedfs | seaweedfs | deployed |
-| tailscale-operator | tailscale | deployed |
+| tailscale-operator | tailscale | deployed (1.106.5) |
 | openbao-injector | openbao | deployed |
+
+### Tailscale Operator Version
+
+The operator and all 7 ingress proxies run **1.106.5**, upgraded from 1.98.9 on
+2026-12-14 with Foundry (Helm revision 2):
+
+```bash
+foundry component upgrade tailscale --version 1.106.5 --dry-run
+foundry component upgrade tailscale --version 1.106.5
+```
+
+- Each ingress proxy restarted once; all were back in about 30 seconds.
+- Hostnames, tailnet IPs, the `operator-oauth` secret and CoreDNS did not change.
+- Roll back with `helm rollback tailscale-operator 1 -n tailscale`.
+- Do not uninstall and reinstall to upgrade or repair: the chart owns its CRDs, so
+  `helm uninstall` deletes them.
+- `foundry component upgrade` needs a Foundry build that includes the command.
 
 ### Node Information
 
