@@ -1,0 +1,23 @@
+# Lets pods resolve this tailnet's names, such as pedrogpt.tail6fbc5.ts.net.
+#
+# CoreDNS otherwise forwards them to the router (192.168.1.1), which does not know
+# private tailnet names. 100.100.100.100 is Tailscale's own DNS server; pods reach it
+# through tailscaled on the node.
+#
+# K3s imports *.server keys from this ConfigMap, so its own `coredns` ConfigMap, which
+# K3s manages, stays untouched.
+#
+# Apply:  kubectl --kubeconfig ~/.foundry/kubeconfig apply -f k8s/tailscale/coredns-custom.yaml
+# Undo:   kubectl --kubeconfig ~/.foundry/kubeconfig delete -f k8s/tailscale/coredns-custom.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  tailnet.server: |
+    tail6fbc5.ts.net:53 {
+        errors
+        cache 30
+        forward . 100.100.100.100
+    }
