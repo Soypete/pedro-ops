@@ -21,7 +21,7 @@ Lightning and Gemma 4 are unverified on b9802:
 | `nemotron-3.5-lightning` | Nemotron 3.5 Lightning 30B-A3B | fastest output and long-document latency |
 | `gemma-4-26b-a4b-it` | Gemma 4 26B-A4B (MoE, ~4B active) | fast Gemma (~249 tok/s on the article's 5090 run); ctx 131072 |
 | `gemma-4-31b-it` | Gemma 4 31B it (dense) | best long-context accuracy; tightest VRAM fit (ctx 65536 until measured) |
-| `clef` | Clef 27B decision model (ggml-org) | question/option scoring via `/v1/systemone`; needs llama.cpp PR #29831; Q8_0 is 28.7 GB so it only fits at small ctx |
+| `clef` | Clef 27B decision model (ggml-org) | question/option scoring via `/v1/systemone`; needs llama.cpp PR #29831; Q8_0 is 28.7 GB so it only fits at small ctx (26.6-27.5 GiB used at ctx 16384 on v1.2.0) |
 
 Source for the speed and benchmark figures: atomic.chat's RTX 5090 guide, not measured
 on this box.

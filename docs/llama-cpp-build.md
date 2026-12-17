@@ -217,6 +217,40 @@ sudo systemctl restart llama-server
 Keep the build dir name: the binary's RUNPATH is its absolute build directory, so a built tree
 cannot be renamed into place.
 
+### Current build (2026-12-17): v1.2.0
+
+| | |
+|---|---|
+| Live binary | `/home/soypete/src/llama.cpp-v1.2.0/build/bin/llama-server` (tag `v1.2.0`, commit `7b923e6`), owned by root |
+| Selected by | `LLAMA_BIN=` in `/etc/llama-server.env` |
+| Previous build | `/opt/llama.cpp/build-next` (b13075, `c0bdc415b`), kept for rollback |
+| Env backup | `/etc/llama-server.env.bak-b13075` |
+
+It was a shallow clone (`git clone --depth 1 --branch v1.2.0`), so `--version` and `/props`
+report `build 1` / `b1-7b923e6`; the commit hash is what identifies it. Same cmake flags as above.
+Build it under `/opt` next time: a root service should not run a binary from a home directory,
+which is why the tree was `chown -R root:root` before the switch.
+
+Roll back:
+
+```bash
+sudo cp /etc/llama-server.env.bak-b13075 /etc/llama-server.env && sudo systemctl restart llama-server
+```
+
+Checked after the switch (2026-12-17):
+
+| Check | Result |
+|---|---|
+| `qwen3.8-27b` chat | OK, 50-53 tok/s decode |
+| `qwen4-35b-a3b` chat | OK, ~23 tok/s decode, same as b13075 in the 2026-12-11 service log |
+| `clef` `/v1/systemone` (clef-moderator live test) | OK, ~89 s cold load, 0.36 s warm, 26632-27540 MiB used |
+
+What v1.2.0 changes for these models: the decision-span cap for decision models (#34514; less
+compute buffer for Clef), MoE cache improvements (#33473, #33963; only used with
+`--moe-cache-mib`, off by default), `/models/unload?wait=1` for the router, and the
+deprecation of `--chat-template-kwargs` for `enable_thinking` (it still works; the log suggests
+`--reasoning off`). MTP on `qwen4-35b-a3b` is still broken (#33673 open).
+
 Some models need a newer llama.cpp than b9802: Muse Glimmer needs b10353 or newer, and Clef
 needs the build from PR #29831 (merged to master 2026-10-03). Check the others on the new
 build before relying on them, and re-run `scripts/pedrogpt/benchmark` against `qwen3.8-27b`.
