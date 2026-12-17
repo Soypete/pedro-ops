@@ -14,7 +14,7 @@ The live config is **`router.ini`** in this directory, deployed to `/etc/llama-s
 | `nemotron-3.5-lightning` | Nemotron 3.5 Lightning 30B-A3B | UD-Q4_K_XL (~18 GB) | no | 262144 | no — **drafted, not deployed** |
 | `gemma-4-26b-a4b-it` | Gemma 4 26B-A4B (MoE, ~4B active) | UD-Q4_K_M (~15.6 GB) | no | 131072 | no — **drafted, not deployed** |
 | `gemma-4-31b-it` | Gemma 4 31B it | Q4_K_M (17.4 GB) | no | 65536 (unmeasured) | no — **drafted, not deployed** |
-| `clef` | Clef 27B decision model | Q8_0 (28.7 GB) | no | 16384 (unmeasured) | no — **drafted, not deployed**; serves `/v1/systemone`, not chat |
+| `clef` | Clef 27B decision model | Q8_0 (28.7 GB) | no | 16384 (26632-27540 MiB used, v1.2.0) | no, loads on demand; serves `/v1/systemone`, not chat |
 
 The last five sections in `router.ini` are staged so the models can be downloaded and enabled later.
 Each section's comment holds its `hf download` command. Rebuild llama.cpp past b9802 before deploying
@@ -25,7 +25,7 @@ Callers pass the id in the `"model"` field of `/v1/chat/completions`. `qwen4-35b
 must be updated.
 
 **Deploy order:** `qwen4-35b-a3b` needs llama.cpp with PR #33626 (tested on build 13075,
-`c0bdc415b`). Switch the binary before, or together with, `router.ini`. See
+`c0bdc415b`, and on v1.2.0, `7b923e6`). Switch the binary before, or together with, `router.ini`. See
 `docs/llama-cpp-build.md`, "Rebuilding while serving".
 
 ## How router mode works
