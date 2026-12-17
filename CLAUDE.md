@@ -36,8 +36,10 @@ This is an Infrastructure as Code (IaC) repository containing:
 | blue2 | worker | 100.125.196.1 | 192.168.1.97 |
 | refurb | worker (2TB storage backend) | 100.70.90.12 | 192.168.1.253 |
 
-The API endpoint is `https://192.168.1.185:6443` (blue1). The Tailscale VIP
-`100.81.89.100` is **deprecated** — do not point kubeconfigs at it.
+The API endpoint is `https://192.168.1.185:6443` (blue1). The old Tailscale VIP
+`100.81.89.100` is retired. The cluster VIP is now `100.118.20.111`; blue1
+advertises it as a Tailscale route. See
+[docs/tailscale-vip-route.md](docs/tailscale-vip-route.md).
 
 ### Storage Strategy
 - 2TB drive on Worker-1 mounted at `/data/persistent-storage/`

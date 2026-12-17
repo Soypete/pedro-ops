@@ -23,7 +23,7 @@ cluster:
     name: pedro-ops-cluster
     domain: soypetetech.local
     primary_domain: soypetetech.local
-    vip: 100.81.89.100
+    vip: 100.118.20.111  # routed over Tailscale from blue1, see docs/tailscale-vip-route.md
     allow_cgnat_vip: true
     use_tailscale: true
 components:
@@ -39,8 +39,9 @@ components:
         enabled: true
         tls_san:
             - 100.81.89.62
-            - 100.81.89.100
+            - 100.118.20.111
             - soypetetech.local
+            - pedro-ops-api.tail6fbc5.ts.net
     longhorn:
         default_storage_class: true
         enabled: true
