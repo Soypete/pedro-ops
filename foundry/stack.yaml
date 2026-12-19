@@ -23,7 +23,7 @@ cluster:
     name: pedro-ops-cluster
     domain: soypetetech.local
     primary_domain: soypetetech.local
-    vip: 100.118.20.111  # routed over Tailscale from blue1, see docs/tailscale-vip-route.md
+    vip: 100.118.20.111  # not in use, to be replaced by a LAN address, see docs/cluster-vip.md
     allow_cgnat_vip: true
     use_tailscale: true
 components:

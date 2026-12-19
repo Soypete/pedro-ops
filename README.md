@@ -28,9 +28,8 @@ A production-ready 3-node Kubernetes cluster deployed with [Foundry CLI](https:/
 | blue2 | Worker | 100.125.196.1 | 192.168.1.97 | Workloads |
 
 The API endpoint is `https://192.168.1.185:6443` (blue1). The old Tailscale VIP
-`100.81.89.100` is retired. The cluster VIP is now `100.118.20.111`; blue1
-advertises it as a Tailscale route. See
-[docs/tailscale-vip-route.md](docs/tailscale-vip-route.md).
+`100.81.89.100` is **deprecated** — do not point kubeconfigs at it. A new LAN VIP
+has not been chosen yet; see [docs/cluster-vip.md](docs/cluster-vip.md).
 
 ### Storage Layout
 
