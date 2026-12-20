@@ -23,9 +23,9 @@ cluster:
     name: pedro-ops-cluster
     domain: soypetetech.local
     primary_domain: soypetetech.local
-    vip: 100.118.20.111  # not in use, to be replaced by a LAN address, see docs/cluster-vip.md
+    vip: 100.125.9.226  # assigned by Tailscale, see docs/cluster-vip.md
+    vip_provider: tailscale
     allow_cgnat_vip: true
-    use_tailscale: true
 components:
     cert-manager:
         enabled: true
@@ -39,7 +39,6 @@ components:
         enabled: true
         tls_san:
             - 100.81.89.62
-            - 100.118.20.111
             - soypetetech.local
             - pedro-ops-api.tail6fbc5.ts.net
     longhorn:
