@@ -1,13 +1,14 @@
 {
   "// NOTE": "Mirror of the live Tailscale ACL policy. Edit in the admin console (Access Controls), then sync here.",
+  "// MEMBERS": "Group members are placeholders: this repository is public. The real members are in the admin console; do not paste this file over the live policy.",
   "// FORMAT": "The console accepts HuJSON (comments + trailing commas); this file is strict JSON so repo tooling can parse it.",
 
   "groups": {
     "group:personal": [
-      "captainnobody1@gmail.com",
-      "Caleb@bclife.biz",
-      "obrien.colin009@gmail.com",
-      "davidbosnic99@gmail.com"
+      "member@example.com",
+      "member@example.com",
+      "member@example.com",
+      "member@example.com"
     ]
   },
 
