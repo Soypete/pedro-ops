@@ -36,8 +36,9 @@ This is an Infrastructure as Code (IaC) repository containing:
 | blue2 | worker | 100.125.196.1 | 192.168.1.97 |
 | refurb | worker (2TB storage backend) | 100.70.90.12 | 192.168.1.253 |
 
-The API endpoint is `https://192.168.1.185:6443` (blue1). The Tailscale VIP
-`100.81.89.100` is **deprecated** — do not point kubeconfigs at it.
+The API endpoint is `https://k8s-api.tail6fbc5.ts.net:6443`, a Tailscale Service
+that Foundry manages; see [docs/cluster-vip.md](docs/cluster-vip.md). The old
+Tailscale VIP `100.81.89.100` is **deprecated** — do not point kubeconfigs at it.
 
 ### Storage Strategy
 - 2TB drive on Worker-1 mounted at `/data/persistent-storage/`
