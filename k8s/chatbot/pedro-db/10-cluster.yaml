@@ -51,4 +51,10 @@ spec:
       postInitSQL:
         - CREATE EXTENSION IF NOT EXISTS vector;
 
-  # Backups (barman-cloud to SeaweedFS) are not enabled yet; see backups-later/.
+  # WAL archiving and base backups through the barman-cloud plugin. The
+  # ObjectStore (20-objectstore.yaml) holds the S3 endpoint, bucket and creds.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pedro-db-objectstore

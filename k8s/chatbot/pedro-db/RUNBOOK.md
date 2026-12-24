@@ -32,12 +32,31 @@ backups and for any future rebuild.
   point the Service selector back at `run: postgres`. Remove the pod once the
   new database has run well for a while.
 
+**Backups (2026-12-24):**
+- cert-manager v1.21.4, installed with `foundry component install cert-manager
+  --version v1.21.4` (needed a Foundry fix: the command did not pass cert-manager
+  its Helm/Kubernetes clients).
+- barman-cloud plugin v0.16.0 (`00-barman-cloud-plugin.yaml`, identical to the
+  upstream release manifest apart from comments).
+- Bucket `pedro-db` in SeaweedFS. SeaweedFS S3 runs without auth, so the
+  `pedro-db-backup` Secret holds placeholder keys.
+- `20-objectstore.yaml`, the `plugins:` block in `10-cluster.yaml` (WAL
+  archiving), and `30-scheduled-backup.yaml` (daily 03:30 UTC) are applied.
+  Adding the plugin restarted the single instance: about 3 minutes without a
+  database.
+- First backup `pedro-db-first-20261224` completed in 8 seconds.
+- Restore test: `pedro-db-restore-test` restored from the bucket; row counts
+  for every table in `postgres` and `pedro_agentware` match the live cluster,
+  and pgvector works. Remove it with
+  `kubectl -n chatbot delete cluster pedro-db-restore-test`.
+
 **Not done yet:**
-- Backups: the files in `backups-later/` are not applied, and `10-cluster.yaml`
-  has no `plugins:` block. Steps 1-5 of "Before you apply" are still needed.
+- Backups live in SeaweedFS on refurb, inside the cluster. Copy them off the
+  cluster for protection against losing refurb.
 - A second instance and a newer 16.x image.
 - Rotating the database password, which is a weak default. Pedro's
   `POSTGRES_URL` and redditwatch's secret both change, and Pedro restarts.
+- openwebui-db has no backups yet; it can use the same plugin.
 
 ## Versions used (checked against upstream docs, 2026-12-21)
 
