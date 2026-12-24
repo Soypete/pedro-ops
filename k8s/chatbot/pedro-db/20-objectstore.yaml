@@ -1,0 +1,39 @@
+# ObjectStore for pedro-db backups: SeaweedFS S3, in-cluster.
+#
+# Referenced by the Cluster via spec.plugins[].parameters.barmanObjectName
+# (see 10-cluster.yaml). Requires the barman-cloud plugin to be installed
+# (00-barman-cloud-plugin.yaml) and the `pedro-db-backup` Secret to exist
+# (created out-of-band, see RUNBOOK.md).
+#
+# CAVEAT (flagged in the PR): SeaweedFS runs entirely on node `refurb`, the
+# same failure domain as the cluster. This is the in-cluster default per the
+# owner's answer; an off-cluster target is a later planning question.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pedro-db-objectstore
+  namespace: chatbot
+spec:
+  configuration:
+    # Bucket created by scripts/setup-seaweedfs-buckets.sh (pedro-db added to
+    # DEFAULT_BUCKETS).
+    destinationPath: s3://pedro-db/
+    endpointURL: http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333
+    # SeaweedFS S3 is path-style only (bucket in the URL path), not virtual-host.
+    s3AddressingStyle: path
+    # Own credentials, referenced by name only -- no values in this manifest.
+    # Secret `pedro-db-backup` in chatbot holds AWS_ACCESS_KEY_ID /
+    # AWS_SECRET_ACCESS_KEY (see RUNBOOK.md "Before you apply").
+    s3Credentials:
+      accessKeyId:
+        name: pedro-db-backup
+        key: AWS_ACCESS_KEY_ID
+      secretAccessKey:
+        name: pedro-db-backup
+        key: AWS_SECRET_ACCESS_KEY
+    data:
+      compression: gzip
+    wal:
+      compression: gzip
+  # 30 days, matching the owner's answer and Velero's TTL.
+  retentionPolicy: "30d"

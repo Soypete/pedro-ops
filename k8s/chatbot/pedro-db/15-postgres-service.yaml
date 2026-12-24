@@ -1,0 +1,17 @@
+# Pedro (database postgres) and redditwatch (database pedro_agentware) connect
+# to postgres.chatbot.svc. This Service keeps that name and sends it to the
+# CNPG primary, so moving the database changed no client settings and did not
+# restart pedro-twitch (a restart forces a new Twitch sign-in).
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: chatbot
+spec:
+  selector:
+    cnpg.io/cluster: pedro-db
+    cnpg.io/instanceRole: primary
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP

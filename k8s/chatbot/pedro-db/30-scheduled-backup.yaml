@@ -1,0 +1,19 @@
+# Daily scheduled backup for pedro-db via the barman-cloud plugin.
+#
+# The schedule is a 6-field cron (it includes a seconds field, unlike
+# Kubernetes CronJobs). 03:30:00 daily -- offset from Velero's 02:00 so the
+# two backup jobs don't contend for SeaweedFS at the same time.
+#
+# Retention is enforced by the ObjectStore (retentionPolicy: "30d"), not here.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pedro-db-daily
+  namespace: chatbot
+spec:
+  cluster:
+    name: pedro-db
+  schedule: "0 30 3 * * *"
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

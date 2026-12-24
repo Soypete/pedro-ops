@@ -1,0 +1,60 @@
+# CloudNativePG cluster for Pedro's Postgres (replaces the bare chatbot/postgres pod).
+#
+# Applied 2026-12-22; this file matches what runs on pedro-ops. See RUNBOOK.md
+# "Status" for what was done and what is still to do.
+#
+# Image: the same CNPG image openwebui-db runs (already on the nodes). It ships
+# pgvector 0.8.0. Moving to a newer 16.x image is a later step.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pedro-db
+  namespace: chatbot
+spec:
+  # One instance for now: Longhorn replicates the volume. A second instance
+  # gives faster failover and is a one-line change.
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.4
+
+  # Superuser credentials come from a Secret, never from this manifest.
+  # Created out-of-band with the password the clients already use, so no
+  # client setting had to change:
+  #   kubectl -n chatbot create secret generic pedro-db-superuser \
+  #     --type=kubernetes.io/basic-auth \
+  #     --from-literal=username=postgres --from-literal=password=...
+  # CNPG did not apply this password at bootstrap (2026-12-22); it was set once
+  # with ALTER ROLE. After creating a cluster, check a password login over TCP.
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: pedro-db-superuser
+
+  storage:
+    storageClass: longhorn
+    # ~10 MB of data today; 5Gi is plenty and is expandable in place.
+    size: 5Gi
+
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+  # Bootstrap only runs when the cluster is first created. It created an unused
+  # `pedro` database. Pedro's tables are in `postgres`; redditwatch's are in
+  # `pedro_agentware`, which was created by hand before its restore.
+  bootstrap:
+    initdb:
+      database: pedro
+      owner: postgres
+      postInitSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector;
+
+  # WAL archiving and base backups through the barman-cloud plugin. The
+  # ObjectStore (20-objectstore.yaml) holds the S3 endpoint, bucket and creds.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pedro-db-objectstore

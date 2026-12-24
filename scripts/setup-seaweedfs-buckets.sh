@@ -23,7 +23,8 @@ FILER_POD="${SEAWEEDFS_FILER_POD:-seaweedfs-filer-0}"
 #   velero     -> foundry stack.yaml components.velero (BSL objectStorage.bucket)
 #   openwebui  -> helm/openwebui/values.yaml persistence.s3.bucket
 #   openwebui-pg -> CNPG barman-cloud ObjectStore (see issue #13)
-DEFAULT_BUCKETS=(loki velero openwebui openwebui-pg)
+#   pedro-db     -> CNPG barman-cloud ObjectStore for pedro-db (k8s/chatbot/pedro-db, Refs #13)
+DEFAULT_BUCKETS=(loki velero openwebui openwebui-pg pedro-db)
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
