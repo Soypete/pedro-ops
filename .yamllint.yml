@@ -22,3 +22,5 @@ ignore: |
   venv/
   # Helm values files are not Kubernetes manifests
   k8s/monitoring/grafana-values.yaml
+  # Vendored upstream barman-cloud plugin manifest (v0.16.0); not reformatted
+  k8s/chatbot/pedro-db/00-barman-cloud-plugin.yaml
