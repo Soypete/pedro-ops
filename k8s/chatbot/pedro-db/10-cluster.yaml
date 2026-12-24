@@ -1,31 +1,29 @@
 # CloudNativePG cluster for Pedro's Postgres (replaces the bare chatbot/postgres pod).
 #
-# The old pod (pgvector/pgvector:pg16, PostgreSQL 16.14, no volume) stays running
-# as the rollback target until the owner approves removing it (see RUNBOOK.md).
-# This cluster is created alongside it; nothing here touches the old pod.
+# Applied 2026-12-22; this file matches what runs on pedro-ops. See RUNBOOK.md
+# "Status" for what was done and what is still to do.
 #
-# Image: CNPG "standard" image, pinned by digest. The standard image ships
-# pgvector (verified via its SBOM: postgresql-16-pgvector 0.8.7), so no custom
-# image is needed. 16.15 >= the 16.14 currently running, so a pg_dump/pg_restore
-# from the old pod is a same-major-version restore.
+# Image: the same CNPG image openwebui-db runs (already on the nodes). It ships
+# pgvector 0.8.0. Moving to a newer 16.x image is a later step.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: pedro-db
   namespace: chatbot
 spec:
-  # 2 instances per the owner's answer (one-line change to 1 if Longhorn space on
-  # a second node is a concern -- flagged as an open question in the PR).
-  instances: 2
-  imageName: ghcr.io/cloudnative-pg/postgresql:16.15-standard-trixie@sha256:8b193abf156ae0ded0bfb9a1d00e7675f8aaaaaa54b094d062b353628a9673b3
-  imagePullPolicy: IfNotPresent
+  # One instance for now: Longhorn replicates the volume. A second instance
+  # gives faster failover and is a one-line change.
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.4
 
   # Superuser credentials come from a Secret, never from this manifest.
-  # Create it out-of-band (see RUNBOOK.md "Before you apply"):
+  # Created out-of-band with the password the clients already use, so no
+  # client setting had to change:
   #   kubectl -n chatbot create secret generic pedro-db-superuser \
   #     --type=kubernetes.io/basic-auth \
-  #     --from-literal=username=postgres \
-  #     --from-literal=password="$(openssl rand -base64 36)"
+  #     --from-literal=username=postgres --from-literal=password=...
+  # CNPG did not apply this password at bootstrap (2026-12-22); it was set once
+  # with ALTER ROLE. After creating a cluster, check a password login over TCP.
   enableSuperuserAccess: true
   superuserSecret:
     name: pedro-db-superuser
@@ -43,21 +41,14 @@ spec:
       cpu: 100m
       memory: 256Mi
 
+  # Bootstrap only runs when the cluster is first created. It created an unused
+  # `pedro` database. Pedro's tables are in `postgres`; redditwatch's are in
+  # `pedro_agentware`, which was created by hand before its restore.
   bootstrap:
     initdb:
-      # Creates the second database. The default `postgres` database (where
-      # Pedro's tables live) always exists. Owner matches the old setup.
-      database: pedro_agentware
+      database: pedro
       owner: postgres
-      # Runs as superuser in the `postgres` database right after creation.
-      # Ensures the vector extension is present there even before the restore.
       postInitSQL:
         - CREATE EXTENSION IF NOT EXISTS vector;
 
-  # Enable WAL archiving + base backups via the barman-cloud plugin. The
-  # ObjectStore (20-objectstore.yaml) holds the S3 endpoint, bucket and creds.
-  plugins:
-    - name: barman-cloud.cloudnative-pg.io
-      isWALArchiver: true
-      parameters:
-        barmanObjectName: pedro-db-objectstore
+  # Backups (barman-cloud to SeaweedFS) are not enabled yet; see backups-later/.

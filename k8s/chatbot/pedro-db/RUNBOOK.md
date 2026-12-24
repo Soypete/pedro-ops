@@ -10,6 +10,35 @@ It keeps running as the rollback target until a separate, later task removes it.
 
 ---
 
+## Status (2026-12-24)
+
+The move is done; the sections below are the original plan, kept for the
+backups and for any future rebuild.
+
+**Done on pedro-ops (2026-12-22 and 2026-12-24):**
+- `pedro-db` runs with **1 instance**, image `ghcr.io/cloudnative-pg/postgresql:16.4`
+  (the one openwebui-db uses), on a 5Gi Longhorn volume, with pgvector.
+- The superuser secret uses the password the clients already had. CNPG did not
+  apply it at bootstrap, so it was set once with `ALTER ROLE`.
+- Data came from the old pod's last good data, recovered after the 2026-12-21
+  blue1 reboot wiped it (the pod had no volume):
+  - `postgres` (Pedro): row counts match the old database.
+  - `pedro_agentware` (redditwatch): missed in the first restore, created and
+    restored on 2026-12-24; 968 `rw_classifications`, 10 migrations.
+- Cutover without a write-freeze or Pedro restart: the existing `postgres`
+  Service now selects the CNPG primary (`15-postgres-service.yaml`), and the
+  old pod's client connections were ended so clients reconnect through it.
+- The old `chatbot/postgres` pod is still running with a stale copy. Rollback:
+  point the Service selector back at `run: postgres`. Remove the pod once the
+  new database has run well for a while.
+
+**Not done yet:**
+- Backups: the files in `backups-later/` are not applied, and `10-cluster.yaml`
+  has no `plugins:` block. Steps 1-5 of "Before you apply" are still needed.
+- A second instance and a newer 16.x image.
+- Rotating the database password, which is a weak default. Pedro's
+  `POSTGRES_URL` and redditwatch's secret both change, and Pedro restarts.
+
 ## Versions used (checked against upstream docs, 2026-12-21)
 
 | Component | Version | Why |
