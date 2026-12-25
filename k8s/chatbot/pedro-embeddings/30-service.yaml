@@ -1,0 +1,18 @@
+# Cluster-internal endpoint for Pedro's embeddings.
+#
+# The app calls http://pedro-embeddings.chatbot.svc.cluster.local:8081/v1
+# (see iam_pedro AGENTS.md, EMBEDDINGS_PATH). No Ingress: embeddings are never
+# exposed outside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pedro-embeddings
+  namespace: chatbot
+spec:
+  selector:
+    app.kubernetes.io/name: pedro-embeddings
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+      protocol: TCP
