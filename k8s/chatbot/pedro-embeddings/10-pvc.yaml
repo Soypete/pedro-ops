@@ -1,0 +1,17 @@
+# Longhorn PVC holding the embedding model weights (nomic-embed-text-v1.5).
+#
+# The model is downloaded once into this volume by a temp pod (see RUNBOOK.md
+# "Load the model"); the Deployment mounts it read-only. 1Gi fits the Q8_0
+# weights (146 MB) with room to switch to f16 (274 MB) without resizing.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pedro-embeddings-model
+  namespace: chatbot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
