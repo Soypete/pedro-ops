@@ -1,0 +1,113 @@
+# Redis 8 for Pedro's live chat memory (plan P-0001, Phase 2).
+#
+# Why Redis 8: it ships the query engine (vector sets, FT.* search) in the
+# plain OSS image, so no Redis Stack build is needed. OpenWebUI's Redis 7.4 in
+# the `openwebui` namespace is a different app's store and is not touched.
+#
+# Image pinned by digest (checked 2026-12-25): redis:8.8.0, amd64.
+#
+# Expiry has two layers; the second is the safety net for the first:
+#   1. The app sets a TTL on every key it writes (see RUNBOOK.md "How the app
+#      uses this").
+#   2. maxmemory + allkeys-lru evicts the least-recently-used key when the
+#      limit is hit, so a missed TTL or a chat spike cannot OOM the pod.
+#
+# Persistence is RDB snapshots only (appendonly no). The data is short-lived
+# and regenerable -- chat history is compacted into pedro-db at stream end --
+# so AOF's per-write cost buys nothing here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: chatbot
+  labels:
+    app.kubernetes.io/name: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+    spec:
+      # The image's `redis` user is uid/gid 999; fsGroup makes the Longhorn
+      # mount group-writable so RDB snapshots land on the PVC.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: docker.io/library/redis:8.8.0@sha256:5d2c689b4b55fc3fab4b0cc8aaa950f85b508c76c1e0f35a90d8f411d55a8b2b
+          # The password is read from the mounted Secret at runtime, so it
+          # never appears in the pod spec. `$$` is k8s's escape for a literal
+          # `$`; the shell expands `$(cat ...)` when the container starts.
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - 'exec /usr/local/bin/docker-entrypoint.sh redis-server --requirepass "$$(cat /etc/redis/auth/password)" --maxmemory 512mb --maxmemory-policy allkeys-lru --appendonly no'
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          # AUTH-gated PING: an unauthenticated client gets NOAUTH, so the
+          # probe also proves the password wiring is correct.
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - 'redis-cli --no-auth-warning -a "$$(cat /etc/redis/auth/password)" ping | grep -q PONG'
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - 'redis-cli --no-auth-warning -a "$$(cat /etc/redis/auth/password)" ping | grep -q PONG'
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            # redis scratch space (the rootfs is read-only).
+            - name: tmp
+              mountPath: /tmp
+            - name: auth
+              mountPath: /etc/redis/auth
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: redis-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        # Created out-of-band; the chart never holds the value. See RUNBOOK.md.
+        - name: auth
+          secret:
+            secretName: redis-auth
