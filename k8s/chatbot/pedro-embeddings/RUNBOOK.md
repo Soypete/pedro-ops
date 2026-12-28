@@ -44,6 +44,9 @@ The weights are **not** in the image. Download the Q8_0 file (146 MB) from
 Hugging Face into the PVC with a temp pod. The curl image is pinned by digest
 and pulled from docker.io (not the in-cluster Zot), so it works on any node
 including `refurb`, which currently cannot pull from Zot (see "Gotchas").
+The download is verified with `sha256sum` against the SHA256 published on the
+file's Hugging Face page (checked 2026-12-28); on mismatch the script deletes
+the partial file and exits non-zero.
 
 ```sh
 kubectl -n chatbot run model-fetch --rm -i --restart=Never \
@@ -51,8 +54,14 @@ kubectl -n chatbot run model-fetch --rm -i --restart=Never \
   --overrides='{"spec":{"containers":[{"name":"model-fetch","image":"docker.io/curlimages/curl:latest@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c","volumeMounts":[{"name":"model","mountPath":"/models"}]}],"volumes":[{"name":"model","persistentVolumeClaim":{"claimName":"pedro-embeddings-model"}}]}}' \
   --command -- sh -c '
     curl -fL --retry 3 -o /models/nomic-embed-text-v1.5.Q8_0.gguf \
-      https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q8_0.gguf \
-    && ls -l /models/
+      https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q8_0.gguf
+    actual=$(sha256sum /models/nomic-embed-text-v1.5.Q8_0.gguf | cut -d" " -f1)
+    if [ "$actual" != "3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7" ]; then
+      echo "SHA256 mismatch: got $actual" >&2
+      rm -f /models/nomic-embed-text-v1.5.Q8_0.gguf
+      exit 1
+    fi
+    ls -l /models/
   '
 # expect: -rw-r--r-- ... /models/nomic-embed-text-v1.5.Q8_0.gguf  (~146 MB)
 ```
