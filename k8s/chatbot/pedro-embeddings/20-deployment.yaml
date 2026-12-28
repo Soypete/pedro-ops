@@ -25,6 +25,9 @@ metadata:
     app.kubernetes.io/name: pedro-embeddings
 spec:
   replicas: 1
+  # RWO Longhorn PVC: the old pod must stop before the new one mounts it.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: pedro-embeddings
