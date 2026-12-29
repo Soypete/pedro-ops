@@ -22,9 +22,9 @@ reinstalls SeaweedFS.
 SeaweedFS S3 reads its identities only at startup: after adding or changing
 one, run `kubectl -n seaweedfs rollout restart deploy/seaweedfs-s3`.
 
-## Restore test (2026-12-28)
+## Restore test (2026-12-29)
 
-Today's first backup was restored into a temporary cluster:
+The first backup (2026-12-28) was restored into a temporary cluster:
 
 ```yaml
 apiVersion: postgresql.cnpg.io/v1
