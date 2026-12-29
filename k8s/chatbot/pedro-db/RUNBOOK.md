@@ -38,8 +38,9 @@ backups and for any future rebuild.
   its Helm/Kubernetes clients).
 - barman-cloud plugin v0.16.0 (`00-barman-cloud-plugin.yaml`, identical to the
   upstream release manifest apart from comments).
-- Bucket `pedro-db` in SeaweedFS. SeaweedFS S3 runs without auth, so the
-  `pedro-db-backup` Secret holds placeholder keys.
+- Bucket `pedro-db` in SeaweedFS. Since 2026-12-26 SeaweedFS S3 requires
+  sign-in; `pedro-db-backup` holds the key of the `pedro-db` identity, limited
+  to its bucket (key in OpenBAO, `foundry-core/seaweedfs-clients`).
 - `20-objectstore.yaml`, the `plugins:` block in `10-cluster.yaml` (WAL
   archiving), and `30-scheduled-backup.yaml` (daily 03:30 UTC) are applied.
   Adding the plugin restarted the single instance: about 3 minutes without a
@@ -56,7 +57,7 @@ backups and for any future rebuild.
 - A second instance and a newer 16.x image.
 - Rotating the database password, which is a weak default. Pedro's
   `POSTGRES_URL` and redditwatch's secret both change, and Pedro restarts.
-- openwebui-db has no backups yet; it can use the same plugin.
+- openwebui-db backups: done 2026-12-28, see `k8s/openwebui/BACKUPS.md`.
 
 ## Versions used (checked against upstream docs, 2026-12-21)
 

@@ -36,3 +36,12 @@ spec:
         - CREATE EXTENSION IF NOT EXISTS vector;
         # NOTE: do NOT set the superuser password here -- CNPG manages it from
         # superuserSecret above. A password in this manifest lands in git.
+
+  # WAL archiving and backups through the barman-cloud plugin (installed with
+  # pedro-db, see k8s/chatbot/pedro-db/). Object store: 20-objectstore.yaml.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      enabled: true
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: openwebui-db-objectstore

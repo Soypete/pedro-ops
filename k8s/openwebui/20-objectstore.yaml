@@ -1,0 +1,29 @@
+# ObjectStore for openwebui-db backups: SeaweedFS S3, in-cluster.
+#
+# The `openwebui-db-backup` Secret (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)
+# is created out-of-band. Its key is a SeaweedFS S3 identity named
+# `openwebui-db`, limited to the `openwebui-pg` bucket; the key is kept in
+# OpenBAO (foundry-core/seaweedfs-clients). No values in this manifest.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: openwebui-db-objectstore
+  namespace: openwebui
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://openwebui-pg/
+    endpointURL: http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333
+    # SeaweedFS S3 is path-style only.
+    s3AddressingStyle: path
+    s3Credentials:
+      accessKeyId:
+        name: openwebui-db-backup
+        key: AWS_ACCESS_KEY_ID
+      secretAccessKey:
+        name: openwebui-db-backup
+        key: AWS_SECRET_ACCESS_KEY
+    data:
+      compression: gzip
+    wal:
+      compression: gzip
