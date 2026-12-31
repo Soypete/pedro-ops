@@ -1,0 +1,22 @@
+# Application databases on the shared Postgres cluster, openwebui/openwebui-db.
+#
+# The login role for each database is declared in the Cluster itself, under
+# spec.managed.roles in k8s/openwebui/postgres.yaml. The `openwebui` database
+# is not listed here: the cluster's bootstrap created it and it stays as it is.
+#
+# `retain` means deleting this object never drops the database.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: pedro
+  namespace: openwebui
+spec:
+  cluster:
+    name: openwebui-db
+  name: pedro
+  owner: pedro
+  ensure: present
+  databaseReclaimPolicy: retain
+  extensions:
+    - name: vector
+      ensure: present
