@@ -1,0 +1,16 @@
+# RDB snapshots of the shared Redis. They make a restart cheap; they are not a
+# backup. 2Gi is plenty for a 512mb dataset, and Longhorn expands in place.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shared-redis-data
+  namespace: openwebui
+  labels:
+    app.kubernetes.io/name: shared-redis
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi
