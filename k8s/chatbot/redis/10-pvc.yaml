@@ -1,0 +1,19 @@
+# Longhorn PVC for Redis persistence (RDB snapshots).
+#
+# Live chat data is short-lived by design: the app sets a TTL on every key it
+# writes, and maxmemory + allkeys-lru caps the dataset (see 20-deployment.yaml).
+# The snapshot is a convenience for restarts, not a backup -- losing it loses
+# at most the live session state, which the compactor archives into pedro-db
+# at stream end. 2Gi is generous for a <=512mb dataset and expands in place.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: chatbot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi
