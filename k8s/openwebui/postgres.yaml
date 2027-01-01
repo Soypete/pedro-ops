@@ -16,6 +16,33 @@ spec:
   superuserSecret:
     name: openwebui-db-superuser
 
+  # Login roles for the other apps that share this cluster. Each database is a
+  # `Database` object in k8s/shared-data/10-databases.yaml. Passwords come from
+  # Secrets created by scripts/shared-data-add-app.sh.
+  managed:
+    roles:
+      - name: pedro
+        ensure: present
+        comment: Pedro (chatbot namespace), owner of database pedro
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        # Leaves most of max_connections (100) for Open WebUI.
+        connectionLimit: 30
+        passwordSecret:
+          name: openwebui-db-pedro
+      - name: redditwatch
+        ensure: present
+        comment: redditwatch (pedro-agents CronJobs), owner of database redditwatch
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        connectionLimit: 20
+        passwordSecret:
+          name: openwebui-db-redditwatch
+
   storage:
     storageClass: longhorn
     size: 10Gi

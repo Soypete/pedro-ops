@@ -92,5 +92,5 @@ spec:
         - openwebui-db-rw.openwebui.svc.cluster.local:5432
         - kei-db.kei.svc.cluster.local:5432
         - postgres.chatbot.svc.cluster.local:5432
-        - openwebui-open-webui-redis.openwebui.svc.cluster.local:6379
+        - shared-redis.openwebui.svc.cluster.local:6379
       labels: {monitoring_role: database}

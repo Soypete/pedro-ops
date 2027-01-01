@@ -1,0 +1,16 @@
+# shared-redis.openwebui.svc.cluster.local:6379. In-cluster only, no Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: shared-redis
+  namespace: openwebui
+  labels:
+    app.kubernetes.io/name: shared-redis
+spec:
+  selector:
+    app.kubernetes.io/name: shared-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+      protocol: TCP

@@ -1,0 +1,123 @@
+# The one Redis for this cluster's apps: Open WebUI and Pedro.
+#
+# Redis 8 because Pedro needs vector sets (VADD, VSIM). It replaces the Redis
+# 7.4 bundled with the Open WebUI chart, which has no way to mount a volume or
+# an ACL file, or to set the update strategy.
+#
+# Image pinned by digest (checked 2026-12-25): redis:8.8.0, linux/amd64.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shared-redis
+  namespace: openwebui
+  labels:
+    app.kubernetes.io/name: shared-redis
+spec:
+  replicas: 1
+  # RWO Longhorn PVC: the old pod must stop before the new one mounts it.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shared-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shared-redis
+    spec:
+      automountServiceAccountToken: false
+      # The image's `redis` user is uid/gid 999; fsGroup makes the Longhorn
+      # mount group-writable so RDB snapshots land on the PVC.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: render-acl
+          image: &image docker.io/library/redis:8.8.0@sha256:5d2c689b4b55fc3fab4b0cc8aaa950f85b508c76c1e0f35a90d8f411d55a8b2b
+          command: ["/bin/sh", "/etc/shared-redis/render-acl.sh"]
+          resources: &small
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext: &locked-down
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/shared-redis
+              readOnly: true
+            - name: auth
+              mountPath: /run/redis-auth
+              readOnly: true
+            - name: acl
+              mountPath: /run/redis-acl
+      containers:
+        - name: redis
+          image: *image
+          args: ["redis-server", "/etc/shared-redis/redis.conf"]
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          # The `health` user takes any password. A PONG also proves the ACL
+          # file was loaded, since that user exists nowhere else.
+          readinessProbe:
+            exec: &ping
+              command:
+                - /bin/sh
+                - -c
+                - redis-cli --no-auth-warning --user health --pass x ping | grep -q PONG
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            exec: *ping
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            # Above maxmemory: fragmentation and the RDB fork need headroom.
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          securityContext: *locked-down
+          volumeMounts:
+            - name: config
+              mountPath: /etc/shared-redis
+              readOnly: true
+            - name: acl
+              mountPath: /run/redis-acl
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: shared-redis-config
+        # Created out-of-band by scripts/shared-data-add-app.sh.
+        - name: auth
+          secret:
+            secretName: shared-redis-auth
+            defaultMode: 0440
+        - name: acl
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: shared-redis-data

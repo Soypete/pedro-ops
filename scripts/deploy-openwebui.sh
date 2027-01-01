@@ -11,7 +11,8 @@ set -euo pipefail
 #   5. SeaweedFS buckets           (delegates to setup-seaweedfs-buckets.sh)
 #   6. openwebui-db Cluster CR     (kubectl -- CNPG has no chart for a database)
 #   7. pgvector extension
-#   8. OpenWebUI + Redis + Tika + pipelines (helm, upstream chart)
+#   8. OpenWebUI + Tika + pipelines (helm, upstream chart; needs the shared
+#      Redis from k8s/shared-data/ to be running)
 #   9. Tailscale ingress           (kubectl -- exposes ai.tail6fbc5.ts.net)
 #
 # Idempotent: safe to re-run, and safe to run against a freshly rebuilt cluster.
@@ -236,7 +237,14 @@ fi
 echo ""
 
 # --- 8. openwebui ----------------------------------------------------------
-echo "[8/9] OpenWebUI (+ Redis, Tika, pipelines)..."
+# Redis is not part of this release: Open WebUI uses the shared one, and its pod
+# cannot start without the Secret that holds the URL.
+echo "[8/9] OpenWebUI (+ Tika, pipelines)..."
+if ! kubectl -n "$NAMESPACE" get secret openwebui-shared-data &>/dev/null \
+    || ! kubectl -n "$NAMESPACE" rollout status deploy/shared-redis --timeout=60s &>/dev/null; then
+    fail "the shared Redis is not ready -- do steps 1 and 4 of k8s/shared-data/RUNBOOK.md, then re-run"
+    exit 1
+fi
 helm upgrade --install "$RELEASE" open-webui/open-webui \
     --version "$OPENWEBUI_CHART_VERSION" \
     -n "$NAMESPACE" -f "$VALUES" --wait --timeout 10m >/dev/null

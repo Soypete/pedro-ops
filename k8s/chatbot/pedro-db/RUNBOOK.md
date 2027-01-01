@@ -1,5 +1,9 @@
 # RUNBOOK: move Pedro's Postgres to CloudNativePG with tested backups
 
+> **Next (owner decision 2026-12-31):** Pedro and redditwatch move from this cluster
+> to their own databases on `openwebui-db`. See [k8s/shared-data/](../../shared-data/README.md).
+> `pedro-db` keeps running until that is done and its retirement is approved.
+
 Plan P-0001, Phase 2a. This runbook is for the **owner** (or run under the
 owner's go-ahead, off stream). It moves the bare `chatbot/postgres` pod
 (`pgvector/pgvector:pg16`, PostgreSQL 16.14, **no volume**) onto a CloudNativePG

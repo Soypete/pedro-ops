@@ -102,7 +102,11 @@ spec:
         - name: exporter
           image: {{ .Values.images.redisExporter }}
           imagePullPolicy: IfNotPresent
-          env: [{name: REDIS_ADDR, value: "redis://openwebui-open-webui-redis:6379"}]
+          env:
+            - {name: REDIS_ADDR, value: "redis://shared-redis:6379"}
+            - {name: REDIS_USER, value: exporter}
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: shared-redis-auth, key: exporter}}
           ports: [{name: metrics, containerPort: 9121}]
           resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {cpu: 100m, memory: 128Mi}}
 ---

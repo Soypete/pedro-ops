@@ -130,6 +130,7 @@ export TS_CLIENT_SECRET="your_client_secret"
 - **k8s/overlays/production/**: Production-specific configurations
 - **k8s/tailscale/**: Tailscale operator manifests
 - **k8s/monitoring/**: Custom monitoring configurations
+- **k8s/shared-data/**: Shared Postgres and Redis; add new apps here instead of deploying another instance
 - **helm/**: Helm charts for application deployments
 - **scripts/**: Operational automation scripts
 - **docs/**: Architecture and operational documentation

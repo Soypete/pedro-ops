@@ -1,0 +1,63 @@
+# Configuration for the shared Redis: server settings, and who may do what.
+#
+# Passwords are not here. The ACL lines hold @@<user>@@ placeholders; the init
+# container replaces each with the SHA-256 of key <user> in the out-of-band
+# Secret `shared-redis-auth`, and refuses to start if a key is missing.
+#
+# Redis reads both files only at startup. After changing this file:
+#   kubectl -n openwebui rollout restart deploy/shared-redis
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shared-redis-config
+  namespace: openwebui
+  labels:
+    app.kubernetes.io/name: shared-redis
+data:
+  redis.conf: |
+    port 6379
+    dir /data
+    aclfile /run/redis-acl/users.acl
+
+    # volatile-lru evicts only keys that have a TTL. Pedro sets one on every key
+    # it writes; Open WebUI keeps some keys without one, and those must not
+    # vanish because Pedro had a busy stream. If the cap is reached and nothing
+    # has a TTL, writes fail with an OOM error.
+    maxmemory 512mb
+    maxmemory-policy volatile-lru
+
+    # RDB snapshots only: both apps can rebuild what they keep here.
+    appendonly no
+    save 3600 1 300 100 60 10000
+
+  users.acl.tmpl: |
+    # No anonymous access.
+    user default reset off
+    # Kubernetes probes. No password, and PING is all it can do.
+    user health reset on nopass -@all +ping
+    # Prometheus redis_exporter: server statistics, no keys.
+    user exporter reset on #@@exporter@@ -@all +ping +info +client|setname +config|get +slowlog|get +slowlog|len +latency|latest +latency|histogram
+    # Open WebUI (checked against v0.11.0): keys under REDIS_KEY_PREFIX, set to
+    # open-webui in helm/openwebui/values.yaml. Channels: its own task commands,
+    # and `socketio`, the fixed default of python-socketio's Redis manager.
+    # Ordinary data commands, and EVAL for its locks. -@admin and -@dangerous
+    # come last and take out FLUSHALL, FLUSHDB, KEYS, CONFIG, DEBUG and the like.
+    user openwebui reset on #@@openwebui@@ ~open-webui:* &open-webui:* &socketio -@all +@connection +@keyspace +@string +@hash +@set +@list +@sortedset +@pubsub +@transaction +eval +evalsha -@admin -@dangerous
+    # Pedro: its own keys, and only the commands internal/history uses.
+    user pedro reset on #@@pedro@@ ~pedro:* -@all +ping +hello +select +client|setinfo +client|setname +multi +exec +discard +hset +hgetall +del +expire +sadd +smembers +srem +scan +vadd +vrem +vsim
+
+  render-acl.sh: |
+    set -eu
+    umask 077
+    out=/run/redis-acl/users.acl
+    # Redis rejects comments in an ACL file.
+    grep -Ev '^[[:space:]]*(#|$)' /etc/shared-redis/users.acl.tmpl > "$out"
+    for user in $(grep -o '@@[a-z0-9-]*@@' "$out" | tr -d '@' | sort -u); do
+      if [ ! -s "/run/redis-auth/$user" ]; then
+        echo "Secret shared-redis-auth has no key '$user'" >&2
+        exit 1
+      fi
+      hash="$(sha256sum < "/run/redis-auth/$user" | cut -d' ' -f1)"
+      sed -i "s/@@$user@@/$hash/" "$out"
+    done
+    echo "rendered $(wc -l < "$out") ACL users"
