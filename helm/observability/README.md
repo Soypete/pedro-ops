@@ -57,7 +57,7 @@ Consequences baked into this chart:
 - Native metrics: llama.cpp, OpenBao, Twitch, Discord, Slack, KEI ABAC/OIDC/web,
   CloudNativePG, and the infrastructure monitors already installed.
 - Exporters: standalone PostgreSQL instances, Redis, pedrogpt host, and NVIDIA GPU.
-- Blackbox probes: OpenWebUI, Pipelines, Tika, Moonshine, credential-admin, Zot,
+- Blackbox probes: OpenWebUI, Pipelines, Tika, Moonshine, Zot,
   llama health, PostgreSQL, and Redis.
 - Grafana: fleet, applications, databases, and GPT/GPU dashboards in the `Pedro`
   folder.

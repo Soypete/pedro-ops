@@ -68,8 +68,7 @@ spec:
         - http://openwebui-open-webui.openwebui.svc.cluster.local:8080/health
         - http://openwebui-pipelines.openwebui.svc.cluster.local:9099/
         - http://openwebui-tika.openwebui.svc.cluster.local:9998/tika
-        - http://moonshine-stt.moonshine.svc.cluster.local:8000/health
-        - http://credential-admin.kei.svc.cluster.local/health
+        - http://moonshine-stt.moonshine.svc.cluster.local:8000/healthz
         - http://registry.default.svc.cluster.local:5000/v2/
         - http://{{ .Values.externalTargets.llama }}/health
       labels: {monitoring_role: application}
