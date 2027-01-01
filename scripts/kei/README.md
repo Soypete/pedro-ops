@@ -22,3 +22,89 @@ The preview ends with `Nothing is missing.` when everything exists. It needs
 
 `KEI_PEDROGPT_URL` is not committed because this repo is public. The script
 reads it only when it has to create a profile.
+
+## setup-openbao-roles.sh
+
+Gives each pedro-bots CronJob an OpenBao role that can read only its own Kei
+token. Names and paths come from the pedro-bots chart (`charts/pedro-agents` at
+`418e4d3`). Role, policy, service account and Kei principal share one name.
+
+| Job | Role, policy and service account | The policy may read |
+|---|---|---|
+| monitor | `pedro-bots-monitor` | `secret/data/apps/kei/pedro-bots-monitor` |
+| suggest | `pedro-bots-suggest` | `secret/data/apps/kei/pedro-bots-suggest` |
+| social | `pedro-bots-social` | `secret/data/apps/kei/pedro-bots-social` |
+| cfp | `pedro-bots-cfp` | `secret/data/apps/kei/pedro-bots-cfp` |
+
+Each role is bound to that one service account in the `redditwatch` namespace.
+Research has no role: the chart has no CronJob or service account for it, and it
+runs by hand. Its token is in OpenBao at `secret/apps/kei/pedro-bots-research`,
+key `kei_runtime_token`.
+
+Login tokens live 10 minutes and cannot be renewed past that. The injector runs
+only as an init container, so it uses the token once, seconds after login.
+OpenBao also adds its built-in `default` policy to every token.
+
+### Preview, apply, check
+
+It needs `jq` and either the `bao` or the `vault` CLI. It uses `bao` when both
+are installed, and prints which one it uses. With `vault`, set `VAULT_ADDR`
+instead of `BAO_ADDR` and sign in with `vault login`.
+
+The token must be allowed to read and write policies and
+`auth/kubernetes/role/*`. It comes from the CLI's own environment. The script
+never takes it as an argument and never reads a secret.
+
+```bash
+scripts/kei/setup-openbao-roles.sh            # no address set: prints everything, contacts nothing
+export BAO_ADDR=https://HOST:8200             # then sign in: bao login
+scripts/kei/setup-openbao-roles.sh            # preview, compared with the server
+scripts/kei/setup-openbao-roles.sh --apply    # create what is missing
+scripts/kei/setup-openbao-roles.sh --check    # read back; exits 1 on any difference
+```
+
+If something exists and differs, `--apply` shows the diff and writes nothing at
+all. Add `--update` to overwrite it.
+
+`--namespace`, `--auth-mount` and `--kv-mount` change the defaults
+(`redditwatch`, `kubernetes`, `secret`). The chart hardcodes `secret` for the Kei
+tokens, so another KV mount also needs a chart change.
+
+Roles set no audience, because the chart asks for none. The CLI may print a
+warning about that.
+
+### App secrets
+
+`--with-app-secrets` is for a release with both `kei.enabled=true` and
+`vault.enabled=true`. It adds a second policy per job, `pedro-bots-<job>-apps`,
+for the paths the chart injects:
+
+| Job | Paths |
+|---|---|
+| monitor, suggest, social, cfp | `secret/data/apps/redditwatch`, `secret/data/apps/discord`, `secret/data/apps/supabase` |
+
+The chart injects all three into every job, and a pod does not start if it may
+not read one. Use the same flag on every later run: without it, `--check`
+reports the roles as different and `--apply --update` takes the app policies off
+them.
+
+### Undo by hand
+
+The script never deletes. Remove the roles first, then the policies. New pods of
+that job cannot start afterwards while `kei.enabled` is on. The same commands
+work with `vault`.
+
+```bash
+bao delete auth/kubernetes/role/pedro-bots-monitor
+bao policy delete pedro-bots-monitor
+bao policy delete pedro-bots-monitor-apps     # only with --with-app-secrets
+```
+
+Repeat for `suggest`, `social` and `cfp`. To restore something `--update`
+overwrote, use the `-` lines of the diff it printed.
+
+### Tests
+
+```bash
+scripts/kei/setup-openbao-roles_test.sh       # fake bao, contacts no server
+```
