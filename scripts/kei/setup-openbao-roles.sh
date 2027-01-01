@@ -53,7 +53,7 @@ usage: $0 [--apply [--update] | --check] [options]
   --namespace NAME     namespace of the pedro-bots jobs (default redditwatch);
                        pedro-twitch is always in $TWITCH_NAMESPACE
   --auth-mount PATH    Kubernetes auth mount (default kubernetes)
-  --kv-mount PATH      KV v2 mount (default secret; the chart hardcodes it for Kei tokens)
+  --kv-mount PATH      KV v2 mount (default secret; the charts hardcode it for Kei tokens)
 EOF
 }
 die() { echo "$*" >&2; exit 1; }

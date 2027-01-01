@@ -29,7 +29,8 @@ Gives each pedro-bots CronJob and the Twitch bot an OpenBao role that can read
 only its own Kei token. Role, policy, service account and Kei principal share one
 name. The job names and paths come from the pedro-bots chart
 (`charts/pedro-agents` at `418e4d3`). `pedro-twitch` comes from the iam_pedro
-chart (`charts/pedro-bots`, release `pedro`).
+chart (`charts/pedro-bots`, release `pedro`). Nothing uses its role until that
+chart runs kei-proxy.
 
 | Runs as | Namespace | Role, policy and service account | The policy may read |
 |---|---|---|---|
@@ -71,8 +72,8 @@ all. Add `--update` to overwrite it.
 
 `--namespace`, `--auth-mount` and `--kv-mount` change the defaults
 (`redditwatch`, `kubernetes`, `secret`). `--namespace` moves only the jobs;
-`pedro-twitch` stays in `chatbot`. The chart hardcodes `secret` for the Kei
-tokens, so another KV mount also needs a chart change.
+`pedro-twitch` stays in `chatbot`. Both charts hardcode `secret` for the Kei
+tokens, so another KV mount also needs a change in both.
 
 Roles set no audience, because the chart asks for none. The CLI may print a
 warning about that.
@@ -95,8 +96,8 @@ them.
 ### Undo by hand
 
 The script never deletes. Remove the roles first, then the policies. New pods of
-that job cannot start afterwards while `kei.enabled` is on. The same commands
-work with `vault`.
+that job or bot cannot start afterwards while Kei is on in its chart, so turn it
+off there first. The same commands work with `vault`.
 
 ```bash
 bao delete auth/kubernetes/role/pedro-bots-monitor
