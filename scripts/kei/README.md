@@ -38,7 +38,8 @@ token. Names and paths come from the pedro-bots chart (`charts/pedro-agents` at
 
 Each role is bound to that one service account in the `redditwatch` namespace.
 Research has no role: the chart has no CronJob or service account for it, and it
-runs by hand with its token from 1Password.
+runs by hand. Its token is in OpenBao at `secret/apps/kei/pedro-bots-research`,
+key `kei_runtime_token`.
 
 Login tokens live 10 minutes and cannot be renewed past that. The injector runs
 only as an init container, so it uses the token once, seconds after login.
@@ -46,12 +47,16 @@ OpenBao also adds its built-in `default` policy to every token.
 
 ### Preview, apply, check
 
-It needs `bao` and `jq`, and a token that may read and write policies and
-`auth/kubernetes/role/*`. The token comes from the `bao` CLI's own environment.
-The script never takes it as an argument and never reads a secret.
+It needs `jq` and either the `bao` or the `vault` CLI. It uses `bao` when both
+are installed, and prints which one it uses. With `vault`, set `VAULT_ADDR`
+instead of `BAO_ADDR` and sign in with `vault login`.
+
+The token must be allowed to read and write policies and
+`auth/kubernetes/role/*`. It comes from the CLI's own environment. The script
+never takes it as an argument and never reads a secret.
 
 ```bash
-scripts/kei/setup-openbao-roles.sh            # without BAO_ADDR: prints everything, contacts nothing
+scripts/kei/setup-openbao-roles.sh            # no address set: prints everything, contacts nothing
 export BAO_ADDR=https://HOST:8200             # then sign in: bao login
 scripts/kei/setup-openbao-roles.sh            # preview, compared with the server
 scripts/kei/setup-openbao-roles.sh --apply    # create what is missing
@@ -86,7 +91,8 @@ them.
 ### Undo by hand
 
 The script never deletes. Remove the roles first, then the policies. New pods of
-that job cannot start afterwards while `kei.enabled` is on.
+that job cannot start afterwards while `kei.enabled` is on. The same commands
+work with `vault`.
 
 ```bash
 bao delete auth/kubernetes/role/pedro-bots-monitor
