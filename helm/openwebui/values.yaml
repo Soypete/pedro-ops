@@ -64,6 +64,11 @@ extraEnvVars:
       secretKeyRef:
         name: openwebui-secrets
         key: WEBUI_SECRET_KEY
+  # Every Redis key and task channel starts with this. The shared Redis lets
+  # Open WebUI use nothing else, so change it only together with the ACL in
+  # k8s/shared-data/20-redis-config.yaml. (It is also the app's default.)
+  - name: REDIS_KEY_PREFIX
+    value: "open-webui"
   # Primary application database: users, chats, settings, API keys, etc.
   # Without this, OpenWebUI falls back to SQLite in the pod's ephemeral data volume.
   - name: DATABASE_URL

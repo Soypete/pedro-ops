@@ -37,8 +37,12 @@ data:
     user health reset on nopass -@all +ping
     # Prometheus redis_exporter: server statistics, no keys.
     user exporter reset on #@@exporter@@ -@all +ping +info +client|setname +config|get +slowlog|get +slowlog|len +latency|latest +latency|histogram
-    # Open WebUI: full access, as it had on its own Redis.
-    user openwebui reset on #@@openwebui@@ ~* &* +@all
+    # Open WebUI (checked against v0.11.0): keys under REDIS_KEY_PREFIX, set to
+    # open-webui in helm/openwebui/values.yaml. Channels: its own task commands,
+    # and `socketio`, the fixed default of python-socketio's Redis manager.
+    # Ordinary data commands, and EVAL for its locks. -@admin and -@dangerous
+    # come last and take out FLUSHALL, FLUSHDB, KEYS, CONFIG, DEBUG and the like.
+    user openwebui reset on #@@openwebui@@ ~open-webui:* &open-webui:* &socketio -@all +@connection +@keyspace +@string +@hash +@set +@list +@sortedset +@pubsub +@transaction +eval +evalsha -@admin -@dangerous
     # Pedro: its own keys, and only the commands internal/history uses.
     user pedro reset on #@@pedro@@ ~pedro:* -@all +ping +hello +select +client|setinfo +client|setname +multi +exec +discard +hset +hgetall +del +expire +sadd +smembers +srem +scan +vadd +vrem +vsim
 
