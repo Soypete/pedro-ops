@@ -132,11 +132,40 @@ vault auth enable kubernetes
 
 ### Step 2: Configure Kubernetes auth
 
+OpenBao runs outside the cluster, so it checks each pod's login with a
+**reviewer token**: a token for `default/vault-reviewer`, which the
+ClusterRoleBinding `vault-reviewer` gives `system:auth-delegator`.
+
+Do not use a pod's own token (`/var/run/secrets/.../token`) as the reviewer
+token. It is bound to that pod and stops working when the pod is deleted or the
+token expires; then every login fails with `403 permission denied` (this
+happened in December 2026). Use a long-lived token and pipe it in, so it is never
+printed:
+
 ```bash
-vault write auth/kubernetes/config \
-  kubernetes_host="https://$KUBERNETES_PORT_443_TCP_ADDR" \
-  token_reviewer_jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
-  kubernetes_ca_cert=@/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+export VAULT_ADDR=http://100.81.89.62:8200
+CA=$(kubectl get configmap kube-root-ca.crt -n default -o jsonpath='{.data.ca\.crt}')
+kubectl create token vault-reviewer -n default --duration=8760h \
+  | CA="$CA" python3 -c 'import sys,json,os; print(json.dumps({
+      "kubernetes_host": "https://10.43.0.1:443",
+      "kubernetes_ca_cert": os.environ["CA"],
+      "token_reviewer_jwt": sys.stdin.read().strip(),
+      "disable_local_ca_jwt": False,
+      "disable_iss_validation": True}))' \
+  | vault write auth/kubernetes/config -
+```
+
+- `kubernetes_host` is the in-cluster API address (`10.43.0.1`), not the
+  Tailscale address in your kubeconfig.
+- The token lasts one year (last written 2027-01-01, so it expires 2028-01-01).
+  Run this again before then; a rotated K3s service-account signing key also
+  means running it again.
+- Test a login without printing a token:
+
+```bash
+kubectl create token clef-moderator -n chatbot --duration=10m \
+  | vault write -format=json auth/kubernetes/login role=clef-moderator jwt=- \
+  | jq -c '.auth.policies'
 ```
 
 ### Step 3: Create a policy for bot secrets
@@ -191,7 +220,7 @@ kubectl exec test-vault -- cat /vault/secrets/pedro-discord
 
 | Error | Solution |
 |-------|----------|
-| `permission denied` | Check VAULT_TOKEN is valid |
+| `permission denied` | Check VAULT_TOKEN is valid. If agent logs show it on `auth/kubernetes/login` for every role, the reviewer token is stale: redo Step 2 |
 | `invalid secret path` | Ensure path exists in OpenBAO |
 | `not found` in agent logs | Check Kubernetes auth role exists |
 | `ImagePullBackOff` | See zot-registry-guide.md |
