@@ -14,6 +14,7 @@ cat >"$tmp/bin/bao" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >>"$FAKE_STATE/calls"
+echo "${0##*/}" >>"$FAKE_STATE/cli"
 case "${FAKE_MODE:-}" in
 denied) printf 'Error making API request.\n\nCode: 403. Errors:\n\n* permission denied\n' >&2; exit 2 ;;
 unreachable) echo 'dial tcp 127.0.0.1:1: connect: connection refused' >&2; exit 2 ;;
@@ -49,6 +50,7 @@ silent_on() { ! says "$1"; }
 writes() { [ "$(grep -cE '^(policy )?write ' "$FAKE_STATE/calls")" -eq "$1" ]; }
 calls() { [ "$(wc -l <"$FAKE_STATE/calls")" -eq "$1" ]; }
 role=auth_kubernetes_role_pedro-bots-monitor
+used_only() { [ "$(sort -u "$FAKE_STATE/cli")" = "$1" ]; }
 field() { [ "$(jq -c ".data.$1" "$FAKE_STATE/$role")" = "$2" ]; }
 unchanged() { cmp -s "$FAKE_STATE/$1" "$tmp/before"; }
 
@@ -141,6 +143,34 @@ new; run --apply --namespace other --auth-mount k8s/home --kv-mount kv
 role=auth_k8s_home_role_pedro-bots-monitor
 ok "flags: namespace" field bound_service_account_namespaces '["other"]'
 ok "flags: kv mount" grep -qF '"kv/data/apps/kei/pedro-bots-monitor"' "$FAKE_STATE/pedro-bots-monitor"
+
+# A PATH with only the tools the script needs, so a real bao or vault on this
+# machine cannot be found.
+mkdir "$tmp/tools" "$tmp/vault"
+for tool in bash cat diff env grep jq mktemp rm tr; do ln -s "$(command -v "$tool")" "$tmp/tools/$tool"; done
+cp "$tmp/bin/bao" "$tmp/vault/vault"
+
+new; PATH="$tmp/vault:$tmp/tools" VAULT_ADDR=http://fake.invalid run --apply
+ok "only vault: apply succeeds" code_is 0
+ok "only vault: says so" says "Using the vault CLI."
+PATH="$tmp/vault:$tmp/tools" VAULT_ADDR=http://fake.invalid run --check
+ok "only vault: check passes" code_is 0
+ok "only vault: vault ran" used_only vault
+new; PATH="$tmp/vault:$tmp/tools" run
+ok "only vault with only BAO_ADDR: fails" code_is 1
+ok "only vault with only BAO_ADDR: asks for VAULT_ADDR" says "set VAULT_ADDR"
+ok "only vault with only BAO_ADDR: contacts nothing" calls 0
+
+new; PATH="$tmp/vault:$tmp/bin:$tmp/tools" VAULT_ADDR=http://fake.invalid run
+ok "both: preview succeeds" code_is 0
+ok "both: says bao" says "Using the bao CLI."
+ok "both: only bao ran" used_only bao
+
+new; PATH="$tmp/tools" run
+ok "neither: fails" code_is 1
+ok "neither: names both" says "neither bao nor vault is installed"
+PATH="$tmp/tools" BAO_ADDR='' run
+ok "neither: offline preview still works" code_is 0
 
 new
 for args in "--namespace *" "--namespace a,b" "--auth-mount +" "--kv-mount secret/*" "--kv-mount /secret" "--namespace" \
