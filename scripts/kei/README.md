@@ -25,18 +25,21 @@ reads it only when it has to create a profile.
 
 ## setup-openbao-roles.sh
 
-Gives each pedro-bots CronJob an OpenBao role that can read only its own Kei
-token. Names and paths come from the pedro-bots chart (`charts/pedro-agents` at
-`418e4d3`). Role, policy, service account and Kei principal share one name.
+Gives each pedro-bots CronJob and the Twitch bot an OpenBao role that can read
+only its own Kei token. Role, policy, service account and Kei principal share one
+name. The job names and paths come from the pedro-bots chart
+(`charts/pedro-agents` at `418e4d3`). `pedro-twitch` comes from the iam_pedro
+chart (`charts/pedro-bots`, release `pedro`).
 
-| Job | Role, policy and service account | The policy may read |
-|---|---|---|
-| monitor | `pedro-bots-monitor` | `secret/data/apps/kei/pedro-bots-monitor` |
-| suggest | `pedro-bots-suggest` | `secret/data/apps/kei/pedro-bots-suggest` |
-| social | `pedro-bots-social` | `secret/data/apps/kei/pedro-bots-social` |
-| cfp | `pedro-bots-cfp` | `secret/data/apps/kei/pedro-bots-cfp` |
+| Runs as | Namespace | Role, policy and service account | The policy may read |
+|---|---|---|---|
+| monitor job | `redditwatch` | `pedro-bots-monitor` | `secret/data/apps/kei/pedro-bots-monitor` |
+| suggest job | `redditwatch` | `pedro-bots-suggest` | `secret/data/apps/kei/pedro-bots-suggest` |
+| social job | `redditwatch` | `pedro-bots-social` | `secret/data/apps/kei/pedro-bots-social` |
+| cfp job | `redditwatch` | `pedro-bots-cfp` | `secret/data/apps/kei/pedro-bots-cfp` |
+| Twitch bot | `chatbot` | `pedro-twitch` | `secret/data/apps/kei/pedro-twitch` |
 
-Each role is bound to that one service account in the `redditwatch` namespace.
+Each role is bound to that one service account in that one namespace.
 Research has no role: the chart has no CronJob or service account for it, and it
 runs by hand. Its token is in OpenBao at `secret/apps/kei/pedro-bots-research`,
 key `kei_runtime_token`.
@@ -67,7 +70,8 @@ If something exists and differs, `--apply` shows the diff and writes nothing at
 all. Add `--update` to overwrite it.
 
 `--namespace`, `--auth-mount` and `--kv-mount` change the defaults
-(`redditwatch`, `kubernetes`, `secret`). The chart hardcodes `secret` for the Kei
+(`redditwatch`, `kubernetes`, `secret`). `--namespace` moves only the jobs;
+`pedro-twitch` stays in `chatbot`. The chart hardcodes `secret` for the Kei
 tokens, so another KV mount also needs a chart change.
 
 Roles set no audience, because the chart asks for none. The CLI may print a
@@ -81,7 +85,7 @@ for the paths the chart injects:
 
 | Job | Paths |
 |---|---|
-| monitor, suggest, social, cfp | `secret/data/apps/redditwatch`, `secret/data/apps/discord`, `secret/data/apps/supabase` |
+| monitor, suggest, social, cfp (not the Twitch bot) | `secret/data/apps/redditwatch`, `secret/data/apps/discord`, `secret/data/apps/supabase` |
 
 The chart injects all three into every job, and a pod does not start if it may
 not read one. Use the same flag on every later run: without it, `--check`
@@ -100,7 +104,8 @@ bao policy delete pedro-bots-monitor
 bao policy delete pedro-bots-monitor-apps     # only with --with-app-secrets
 ```
 
-Repeat for `suggest`, `social` and `cfp`. To restore something `--update`
+Repeat for `suggest`, `social` and `cfp`. For the Twitch bot both names are
+`pedro-twitch`, and it has no `-apps` policy. To restore something `--update`
 overwrote, use the `-` lines of the diff it printed.
 
 ### Tests
