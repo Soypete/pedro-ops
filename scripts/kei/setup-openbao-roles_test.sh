@@ -72,13 +72,19 @@ run --check
 ok "check fails when missing" code_is 1
 run --apply
 ok "create succeeds" code_is 0
-ok "create writes 4 policies and 4 roles" writes 8
+ok "create writes 5 policies and 5 roles" writes 10
 ok "role is bound to one service account" field bound_service_account_names '["pedro-bots-monitor"]'
 ok "role is bound to one namespace" field bound_service_account_namespaces '["redditwatch"]'
 ok "role has one policy" field token_policies '["pedro-bots-monitor"]'
 ok "token lives 10 minutes" field token_max_ttl 600
 ok "policy has one path" test "$(grep -c '^path' "$FAKE_STATE/pedro-bots-monitor")" -eq 1
 ok "the token is never printed" silent_on test-token
+role=auth_kubernetes_role_pedro-twitch
+ok "pedro-twitch: bound to its service account" field bound_service_account_names '["pedro-twitch"]'
+ok "pedro-twitch: bound to chatbot" field bound_service_account_namespaces '["chatbot"]'
+ok "pedro-twitch: role has one policy" field token_policies '["pedro-twitch"]'
+ok "pedro-twitch: reads only its own token" test "$(grep '^path' "$FAKE_STATE/pedro-twitch")" = 'path "secret/data/apps/kei/pedro-twitch" {'
+role=auth_kubernetes_role_pedro-bots-monitor
 run --check
 ok "check passes after create" code_is 0
 : >"$FAKE_STATE/calls"; run --apply
@@ -111,8 +117,12 @@ run --check
 ok "a renewable-forever token is a difference" says "-token_period=3600"
 
 new; run --apply --with-app-secrets
-ok "app secrets: 8 policies and 4 roles" writes 12
+ok "app secrets: 9 policies and 5 roles" writes 14
 ok "app secrets: role has both policies" field token_policies '["pedro-bots-monitor","pedro-bots-monitor-apps"]'
+ok "app secrets: pedro-twitch gets none" test ! -e "$FAKE_STATE/pedro-twitch-apps"
+role=auth_kubernetes_role_pedro-twitch
+ok "app secrets: pedro-twitch role is unchanged" field token_policies '["pedro-twitch"]'
+role=auth_kubernetes_role_pedro-bots-monitor
 ok "app secrets: three paths" test "$(grep -c '^path' "$FAKE_STATE/pedro-bots-monitor-apps")" -eq 3
 run --check --with-app-secrets
 ok "app secrets: check passes" code_is 0
@@ -123,7 +133,7 @@ for mode in denied unreachable; do
 	export FAKE_MODE=$mode
 	new; run
 	ok "$mode: preview fails" code_is 1
-	ok "$mode: preview still prints the last role" says "unknown: role auth/kubernetes/role/pedro-bots-cfp"
+	ok "$mode: preview still prints the last role" says "unknown: role auth/kubernetes/role/pedro-twitch"
 	ok "$mode: nothing is called missing" silent_on "missing: "
 	ok "$mode: preview stops asking" calls 1
 	new; run --apply --update
@@ -142,6 +152,8 @@ unset FAKE_MODE
 new; run --apply --namespace other --auth-mount k8s/home --kv-mount kv
 role=auth_k8s_home_role_pedro-bots-monitor
 ok "flags: namespace" field bound_service_account_namespaces '["other"]'
+role=auth_k8s_home_role_pedro-twitch
+ok "flags: pedro-twitch stays in chatbot" field bound_service_account_namespaces '["chatbot"]'
 ok "flags: kv mount" grep -qF '"kv/data/apps/kei/pedro-bots-monitor"' "$FAKE_STATE/pedro-bots-monitor"
 
 # A PATH with only the tools the script needs, so a real bao or vault on this
