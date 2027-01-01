@@ -1,4 +1,4 @@
-# RUNBOOK: move Pedro and Open WebUI to the shared Postgres and Redis
+# RUNBOOK: move Pedro, redditwatch and Open WebUI to the shared Postgres and Redis
 
 Plan P-0001. The owner runs this, or approves someone running it. Each step has a
 check and an undo; do not go on until the check passes.
@@ -6,14 +6,15 @@ check and an undo; do not go on until the check passes.
 | Step | Interrupts | Can be done |
 |---|---|---|
 | 1. Secrets | nothing | any time |
-| 2. Role and database | nothing | any time |
+| 2. Roles and databases | nothing | any time |
 | 3. Rehearse the copy | nothing | any time |
 | 4. Start the shared Redis | nothing | any time |
 | 5. Switch Open WebUI's Redis | Open WebUI restarts, about 1-2 minutes | when nobody is using it |
 | 6. Switch Pedro | Pedro is down until someone signs in to Twitch | off stream |
-| 7. Retire `pedro-db` | | later, with its own approval |
+| 7. Switch redditwatch | its scheduled jobs pause for a few minutes | between jobs |
+| 8. Retire `pedro-db` | | later, with its own approval |
 
-Steps 5 and 6 do not depend on each other.
+Steps 5, 6 and 7 do not depend on each other.
 
 Run everything from the root of this repo, in one shell: later steps use variables
 and functions from earlier ones.
@@ -39,6 +40,7 @@ generated and never printed.
 
 ```sh
 ./scripts/shared-data-add-app.sh --app pedro --namespace chatbot --postgres --redis
+./scripts/shared-data-add-app.sh --app redditwatch --namespace redditwatch --postgres
 ./scripts/shared-data-add-app.sh --app openwebui --namespace openwebui --redis
 ./scripts/shared-data-add-app.sh --app exporter --redis
 ```
@@ -46,8 +48,9 @@ generated and never printed.
 **Check:** these list names and sizes, not values.
 
 ```sh
-kubectl -n openwebui describe secret openwebui-db-pedro shared-redis-auth openwebui-shared-data
+kubectl -n openwebui describe secret openwebui-db-pedro openwebui-db-redditwatch shared-redis-auth openwebui-shared-data
 kubectl -n chatbot describe secret pedro-shared-data
+kubectl -n redditwatch describe secret redditwatch-shared-data
 ```
 
 `shared-redis-auth` must have the keys `exporter`, `openwebui` and `pedro`.
@@ -56,7 +59,7 @@ kubectl -n chatbot describe secret pedro-shared-data
 `VAULT_ADDR` and `VAULT_TOKEN` set:
 
 ```sh
-for s in openwebui-db-pedro shared-redis-auth; do
+for s in openwebui-db-pedro openwebui-db-redditwatch shared-redis-auth; do
   kubectl -n openwebui get secret "$s" -o json \
     | jq '{data: (.data | map_values(@base64d))}' \
     | curl -fsS -o /dev/null -w "$s %{http_code}\n" -X POST --data-binary @- \
@@ -64,9 +67,9 @@ for s in openwebui-db-pedro shared-redis-auth; do
 done
 ```
 
-**Undo:** delete the four Secrets. Nothing reads them yet.
+**Undo:** delete the six Secrets. Nothing reads them yet.
 
-## 2. Create the role and database
+## 2. Create the roles and databases
 
 ```sh
 kubectl diff -f k8s/openwebui/postgres.yaml
@@ -78,60 +81,85 @@ would turn off Open WebUI's backups.
 ```sh
 kubectl apply -f k8s/openwebui/postgres.yaml
 kubectl -n openwebui get cluster openwebui-db -o jsonpath='{.status.managedRolesStatus}'; echo
-# wait until byStatus.reconciled lists "pedro", then:
+# wait until byStatus.reconciled lists "pedro" and "redditwatch", then:
 kubectl apply -f k8s/shared-data/10-databases.yaml
 ```
 
 **Check:**
 
 ```sh
-kubectl -n openwebui get database pedro -o jsonpath='{.status.applied} {.status.message}'; echo   # true
-kubectl -n openwebui exec "$OWUI_PRIMARY" -c postgres -- psql -U postgres -d pedro -c '\dx vector' -c '\du pedro'
+kubectl -n openwebui get databases.postgresql.cnpg.io     # pedro and redditwatch: APPLIED true
+kubectl -n openwebui exec "$OWUI_PRIMARY" -c postgres -- psql -U postgres -d pedro -c '\dx vector' -c '\du'
 kubectl -n openwebui get cluster openwebui-db    # still healthy, 2 ready
 ```
 
+In the role list, `pedro` and `redditwatch` must not be Superuser.
+
 **Undo:** first set `ensure: absent` on the `Database` and apply, which **drops the
-database**. Then set `ensure: absent` on the role and apply. Only do this before
-step 6.
+database**. Then set `ensure: absent` on its role and apply. Only do this before
+the app has switched (step 6 or 7).
 
 ## 3. Rehearse the copy
 
-Pedro's tables are in pedro-db's **`postgres`** database. Its `pedro` database is
-empty. The dump only reads, so Pedro can keep running.
+The source database names differ from the new ones:
+
+| App | In `pedro-db` | On `openwebui-db` |
+|---|---|---|
+| Pedro | **`postgres`** (the one named `pedro` is empty) | `pedro` |
+| redditwatch | `pedro_agentware`, schemas `public` and `redditwatch` | `redditwatch` |
+
+Both have tables called `rw_classifications` and `rw_topics`, so they must stay in
+separate databases. The dump only reads; the apps can keep running.
+
+> **On hold: get the owner's yes before running `copy_db`.** It uses `pg_dump`, and
+> the owner said on 2026-12-31 not to take any dump or backup for now. Steps 6 and
+> 7 need it too.
 
 ```sh
-DUMPS=~/.foundry/backups/shared-data        # chat history: keep it out of the repo
+DUMPS=~/.foundry/backups/shared-data        # holds chat history: keep it out of the repo
 COUNTS=k8s/shared-data/table-counts.sql
 mkdir -p "$DUMPS" && chmod 700 "$DUMPS"
 
-copy_pedro() {
+# copy_db <database in pedro-db> <database and role on openwebui-db>
+copy_db() {
+  local dump="$DUMPS/$2.dump" toc
   kubectl -n chatbot exec "$PEDRO_PRIMARY" -c postgres -- \
-    pg_dump -U postgres -Fc postgres > "$DUMPS/pedro.dump" || return 1
-  # Leave out the vector extension: step 2 created it, and pedro may not drop it.
-  local toc
-  toc=$(kubectl -n openwebui exec -i "$OWUI_PRIMARY" -c postgres -- pg_restore -l < "$DUMPS/pedro.dump" \
+    pg_dump -U postgres -Fc "$1" > "$dump" || return 1
+  # Leave out extensions: step 2 created them, and the app role may not drop them.
+  toc=$(kubectl -n openwebui exec -i "$OWUI_PRIMARY" -c postgres -- pg_restore -l < "$dump" \
     | grep -v ' EXTENSION ') || return 1
   kubectl -n openwebui exec -i "$OWUI_PRIMARY" -c postgres -- bash -c '
-    pg_restore -U postgres -d pedro -L <(printf "%s\n" "$1") --role=pedro \
+    pg_restore -U postgres -d "$2" -L <(printf "%s\n" "$1") --role="$2" \
       --no-owner --no-privileges --no-comments \
-      --clean --if-exists --single-transaction --exit-on-error' _ "$toc" < "$DUMPS/pedro.dump"
+      --clean --if-exists --single-transaction --exit-on-error' _ "$toc" "$2" < "$dump"
 }
-compare_pedro() {
-  kubectl -n chatbot exec -i "$PEDRO_PRIMARY" -c postgres -- psql -U postgres -d postgres -At < "$COUNTS" > "$DUMPS/old.txt" || return 1
-  kubectl -n openwebui exec -i "$OWUI_PRIMARY" -c postgres -- psql -U postgres -d pedro -At < "$COUNTS" > "$DUMPS/new.txt" || return 1
-  [ -s "$DUMPS/old.txt" ] && diff "$DUMPS/old.txt" "$DUMPS/new.txt" && echo "MATCH: $(wc -l < "$DUMPS/old.txt") lines"
+# compare_db <same arguments>: rows per table, sequence positions, functions
+compare_db() {
+  kubectl -n chatbot exec -i "$PEDRO_PRIMARY" -c postgres -- \
+    psql -U postgres -d "$1" -At < "$COUNTS" > "$DUMPS/$2.old.txt" || return 1
+  kubectl -n openwebui exec -i "$OWUI_PRIMARY" -c postgres -- \
+    psql -U postgres -d "$2" -At < "$COUNTS" > "$DUMPS/$2.new.txt" || return 1
+  [ -s "$DUMPS/$2.old.txt" ] && diff "$DUMPS/$2.old.txt" "$DUMPS/$2.new.txt" \
+    && echo "MATCH: $(wc -l < "$DUMPS/$2.old.txt") lines"
 }
 
-copy_pedro && compare_pedro; cat "$DUMPS/new.txt"
+copy_db postgres pedro && compare_db postgres pedro; cat "$DUMPS/pedro.new.txt"
+copy_db pedro_agentware redditwatch && compare_db pedro_agentware redditwatch; cat "$DUMPS/redditwatch.new.txt"
 ```
 
-**Check:** `MATCH`, and the list includes `twitch_chat`, `bot_response`,
-`rw_classifications` and `goose_db_version`. If Pedro is running it can write
-between the dump and the count, so a small difference in `twitch_chat` is fine
-here, but not in step 6.
+**Check:** `MATCH` twice.
+- Pedro's list includes `twitch_chat`, `bot_response`, `rw_classifications` and
+  `goose_db_version`.
+- redditwatch's has `rw_cfps`, `rw_classifications`, `rw_topics`,
+  `schema_migrations`, `redditwatch.tw_classifications`, `redditwatch.tw_topics`
+  and the function `upsert_cfp`. On 2026-12-31 it held 968 classifications, 5
+  topics and 2 CFPs.
 
-**Undo:** nothing to undo. `copy_pedro` replaces the tables each time.
-**Never run it after step 6**: it would overwrite Pedro's new data with old data.
+An app that is running can write between the dump and the count, so a small
+difference is fine here, but not in steps 6 and 7.
+
+**Undo:** nothing to undo. `copy_db` replaces the tables each time. **Never run it
+for an app that has already switched**: it would overwrite new data with old.
 
 ## 4. Start the shared Redis
 
@@ -156,6 +184,8 @@ REDIS_URL_OF openwebui openwebui-shared-data | { cat; echo; } | try ping        
 REDIS_URL_OF chatbot pedro-shared-data | { cat; echo; } | try vadd pedro:check VALUES 2 1 0 a   # 1
 REDIS_URL_OF chatbot pedro-shared-data | { cat; echo; } | try del pedro:check                   # 1
 REDIS_URL_OF chatbot pedro-shared-data | { cat; echo; } | try hgetall open-webui:models         # NOPERM
+REDIS_URL_OF openwebui openwebui-shared-data | { cat; echo; } | try hgetall pedro:check         # NOPERM
+REDIS_URL_OF openwebui openwebui-shared-data | { cat; echo; } | try flushdb                     # NOPERM
 kubectl -n openwebui exec deploy/shared-redis -c redis -- redis-cli ping                        # NOAUTH
 ```
 
@@ -167,6 +197,10 @@ Open WebUI restarts once. Users reload the page; chats and settings are in
 Postgres and are not affected. Its Redis starts empty, as it does whenever the
 current one restarts. One effect: a login token that was signed out but has not
 expired is accepted again until it expires.
+
+Open WebUI's Redis user may use only `open-webui:*` keys, its two pub/sub channels
+and ordinary data commands. This was tested with v0.11.0; test again before moving
+to another version.
 
 See what will change. Expect Redis changes only:
 
@@ -209,11 +243,25 @@ password, and the stored ones disagree.
 
 ```sh
 kubectl -n openwebui get deploy                  # no openwebui-open-webui-redis
-kubectl -n openwebui logs deploy/openwebui-open-webui --since=5m | grep -iE 'redis|NOAUTH|NOPERM|WRONGPASS'
+kubectl -n openwebui logs deploy/openwebui-open-webui --since=10m \
+  | grep -iE 'no permissions|NoPermissionError|ACL failure|(receive from|publish to) redis|invalid username'
 ```
 
-The log search should find no errors. Open https://ai.tail6fbc5.ts.net, send a
-message, and see the reply stream in. In Prometheus, `redis_up` is 1.
+The log search should print nothing. Then, at https://ai.tail6fbc5.ts.net:
+
+1. Send a message and see the reply stream in.
+2. Start a long reply and stop it.
+3. Open a note in two tabs; an edit in one shows in the other.
+4. Sign out and back in.
+
+In Prometheus, `redis_up` is 1, and these stay at 0:
+`redis_acl_access_denied_cmd_total`, `redis_acl_access_denied_key_total`,
+`redis_acl_access_denied_channel_total`.
+
+**If something was refused:** Open WebUI's log says "no permissions", not `NOPERM`,
+and for pub/sub only "Cannot receive from redis".
+[README.md](README.md#when-redis-refuses-a-command) shows how to find the cause and
+widen the ACL. If chat is broken and the cause is not clear, use the undo below.
 
 **Undo:** `helm -n openwebui rollback openwebui <revision>` brings back the old
 Redis. For monitoring, check out the commit before this change and run
@@ -231,7 +279,7 @@ Before starting:
 ```sh
 kubectl -n chatbot scale deploy/pedro-twitch --replicas=0
 kubectl -n chatbot wait --for=delete pod -l app.kubernetes.io/component=twitch --timeout=120s
-copy_pedro && compare_pedro
+copy_db postgres pedro && compare_db postgres pedro
 ```
 
 **Go on only if it prints `MATCH`.** Otherwise scale back to 1; nothing has changed.
@@ -277,15 +325,66 @@ Pedro until then.
 Chat stored since the switch stays in the new database and is missing from the old
 one.
 
-## 7. Later: retire pedro-db
+## 7. Switch redditwatch
+
+Its four CronJobs read `POSTGRES_URL` from the Secret `redditwatch-secrets`. Pick a
+time with no job due soon; they start at 14:00, 15:00 (Monday), 16:00 (Tuesday),
+19:00 and 00:00 UTC.
+
+```sh
+rw_suspend() { for j in monitor suggest social cfp; do
+  kubectl -n redditwatch patch cronjob "pedro-agents-$j" -p "{\"spec\":{\"suspend\":$1}}"; done; }
+
+rw_suspend true
+kubectl -n redditwatch get pods --field-selector=status.phase=Running    # wait until there are none
+copy_db pedro_agentware redditwatch && compare_db pedro_agentware redditwatch
+```
+
+**Go on only if it prints `MATCH`.** Otherwise run `rw_suspend false`; nothing has
+changed.
+
+Keep the old URL in a Secret for the undo, then copy the new one in. No value is
+printed:
+
+```sh
+kubectl -n redditwatch get secret redditwatch-secrets -o json \
+  | jq '{apiVersion, kind, type, data: {POSTGRES_URL: .data.POSTGRES_URL},
+         metadata: {name: "redditwatch-postgres-before", namespace: "redditwatch"}}' \
+  | kubectl create -f -
+set_rw_url() {   # set_rw_url <Secret to copy POSTGRES_URL from>
+  kubectl -n redditwatch get secret "$1" -o json | jq '{data: {POSTGRES_URL: .data.POSTGRES_URL}}' \
+    | kubectl -n redditwatch patch secret redditwatch-secrets --type=merge --patch-file=/dev/stdin
+}
+set_rw_url redditwatch-shared-data
+```
+
+**Check** with one real run. It posts its digest to Discord as usual:
+
+```sh
+kubectl -n redditwatch create job switch-check --from=cronjob/pedro-agents-monitor
+kubectl -n redditwatch logs -f job/switch-check      # "Loaded 5 topics, 968 seen post IDs" (or more)
+kubectl -n openwebui exec "$OWUI_PRIMARY" -c postgres -- psql -U postgres -d redditwatch -Atc \
+  'select count(*), max(classified_at) from rw_classifications'
+rw_suspend false
+```
+
+`pedro-agents-social` and `pedro-agents-suggest` were already failing before this
+move, so their failures do not mean the switch went wrong.
+
+Update the database address in `docs/pedro-agents-deployment.md`.
+
+**Undo:** `set_rw_url redditwatch-postgres-before`. Rows added since the switch stay
+in the new database and are missing from the old one.
+
+## 8. Later: retire pedro-db
 
 Needs its own owner approval. Keep `pedro-db` running until all of these are true:
 
-- [ ] Pedro has run on `openwebui-db` for a while, and a daily `openwebui-db`
-      backup has completed since step 6.
-- [ ] **redditwatch has moved.** Its database, `pedro_agentware`, is also in
-      `pedro-db`, reached through the `postgres.chatbot.svc` Service. It cannot be
-      merged into `pedro`: both have `rw_classifications` and `rw_topics`.
+- [ ] Pedro and redditwatch have run on `openwebui-db` for a while, and a daily
+      `openwebui-db` backup has completed since steps 6 and 7.
+- [ ] Nothing connects to `pedro-db` except monitoring:
+      `select datname, client_addr from pg_stat_activity where client_addr is not null`.
 - [ ] `postgres-exporter-chatbot` and the `postgres.chatbot.svc` probe in
       `helm/observability` are removed. CNPG reports its own metrics.
-- [ ] A final dump of both databases is stored off the cluster.
+- [ ] The owner has decided whether to keep a last copy of `pedro-db`.
+- [ ] The Secret `redditwatch-postgres-before` is deleted.

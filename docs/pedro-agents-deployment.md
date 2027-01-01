@@ -36,6 +36,8 @@ ignored.
 
 ## Dependencies
 
+- **Moving (owner decision 2026-12-31):** to its own database `redditwatch` on
+  `openwebui-db`; see `k8s/shared-data/RUNBOOK.md` step 7. Until then:
 - **Postgres** — `postgres.chatbot.svc.cluster.local`, database
   `pedro_agentware`. Tables are `rw_topics`, `rw_classifications`, `rw_cfps`
   in the `public` schema. Migrations live in `pedro-bots/migrations/` and can

@@ -32,6 +32,16 @@ spec:
         connectionLimit: 30
         passwordSecret:
           name: openwebui-db-pedro
+      - name: redditwatch
+        ensure: present
+        comment: redditwatch (pedro-agents CronJobs), owner of database redditwatch
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        connectionLimit: 20
+        passwordSecret:
+          name: openwebui-db-redditwatch
 
   storage:
     storageClass: longhorn

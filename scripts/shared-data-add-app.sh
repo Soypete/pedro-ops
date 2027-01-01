@@ -119,7 +119,8 @@ if [ "$WANT_PG" = 1 ]; then
         # CNPG then applies a changed password without waiting for a resync.
         [ "$DRY_RUN" = 1 ] || kubectl -n "$DATA_NS" label secret "$PG_SECRET" cnpg.io/reload=true >/dev/null
     fi
-    URLS+=(POSTGRES_URL "postgres://${APP}:${PG_PASSWORD}@${PG_HOST}:5432/${APP}?sslmode=require")
+    # postgresql://, not postgres://: SQLAlchemy accepts only the long form.
+    URLS+=(POSTGRES_URL "postgresql://${APP}:${PG_PASSWORD}@${PG_HOST}:5432/${APP}?sslmode=require")
 fi
 
 if [ "$WANT_REDIS" = 1 ]; then
