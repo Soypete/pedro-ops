@@ -3,20 +3,22 @@
 # token. Safe to rerun: it adds what is missing, never deletes, and leaves
 # anything that differs alone unless --update is given.
 #
-#   scripts/kei/setup-openbao-roles.sh            # preview; offline if BAO_ADDR is unset
+#   scripts/kei/setup-openbao-roles.sh            # preview; offline if no address is set
 #   export BAO_ADDR=https://HOST:8200             # then sign in: bao login
+#                                                 # (with vault: VAULT_ADDR, vault login)
 #   scripts/kei/setup-openbao-roles.sh            # preview, compared with the server
 #   scripts/kei/setup-openbao-roles.sh --apply    # create what is missing
 #   scripts/kei/setup-openbao-roles.sh --check    # read back, report differences
 #
-# The token comes from the bao CLI's own environment (BAO_TOKEN or bao login).
+# Uses bao when it is installed, otherwise vault. The token comes from that
+# CLI's own environment (BAO_TOKEN, VAULT_TOKEN or a login).
 # This script never takes, reads or prints a token, and never reads a secret.
 #
 # Names and paths follow the chart: pedro-bots charts/pedro-agents at 418e4d3,
 # templates/_helpers.tpl and kei-accounts.yaml. Role, service account and Kei
 # principal share one name, pedro-bots-<job>. Research has no role: the chart
-# has no CronJob or service account for it. It runs by hand, with its token
-# from 1Password.
+# has no CronJob or service account for it. It runs by hand. Its token is at
+# secret/apps/kei/pedro-bots-research, key kei_runtime_token.
 set -euo pipefail
 
 JOBS=(monitor suggest social cfp)
@@ -159,10 +161,10 @@ fetch() { # kind job
 	local name; name=$(name_of "$1" "$2")
 	state=found
 	if [ "$1" = role ]; then
-		have=$(bao read -format=json "$name" 2>"$errors") || state=error
+		have=$("$cli" read -format=json "$name" 2>"$errors") || state=error
 		if [ "$state" = found ]; then have=$(role_lines <<<"$have" 2>"$errors") || state=error; fi
 	else
-		have=$(bao policy read "$name" 2>"$errors") || state=error
+		have=$("$cli" policy read "$name" 2>"$errors") || state=error
 	fi
 	if [ "$state" = error ] && grep -qE 'No value found at|No policy named' "$errors"; then state=missing; fi
 }
@@ -172,19 +174,29 @@ write_object() { # kind job
 	name=$(name_of "$1" "$2")
 	if [ "$1" = role ]; then
 		while IFS= read -r line; do fields+=("$line"); done < <(wanted "$1" "$2")
-		bao write "$name" "${fields[@]}" >/dev/null
+		"$cli" write "$name" "${fields[@]}" >/dev/null
 	else
-		wanted "$1" "$2" | bao policy write "$name" - >/dev/null
+		wanted "$1" "$2" | "$cli" policy write "$name" - >/dev/null
 	fi
 }
 
 online=true
 if [ -z "${BAO_ADDR:-}${VAULT_ADDR:-}" ]; then
-	[ "$mode" = preview ] || die "set BAO_ADDR first: --$mode needs the server"
+	[ "$mode" = preview ] || die "set BAO_ADDR or VAULT_ADDR first: --$mode needs the server"
 	online=false
-	echo "BAO_ADDR is not set: not compared with a server."
+	echo "BAO_ADDR and VAULT_ADDR are not set: not compared with a server."
 else
-	for tool in bao jq; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
+	if command -v bao >/dev/null; then
+		cli=bao
+	elif command -v vault >/dev/null; then
+		cli=vault
+		# vault ignores BAO_ADDR and would fall back to localhost.
+		[ -n "${VAULT_ADDR:-}" ] || die "bao is not installed, and vault does not read BAO_ADDR: set VAULT_ADDR"
+	else
+		die "neither bao nor vault is installed"
+	fi
+	command -v jq >/dev/null || die "jq is not installed"
+	echo "Using the $cli CLI."
 fi
 
 # First look at everything, then write, so a problem stops the run before the
