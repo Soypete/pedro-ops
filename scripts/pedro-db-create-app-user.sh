@@ -1,8 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-# Create (or update) the `pedro` app user on the chatbot CNPG cluster
-# (chatbot/pedro-db) and keep its password in OpenBAO.
+# Create (or update) an app user on the chatbot CNPG cluster (chatbot/pedro-db)
+# and keep its password in OpenBAO. Defaults are for the Twitch bot (`pedro`
+# on database `postgres`); override them for other apps, for example:
+#
+#   PEDRO_DB_NAME=pedro_agentware PEDRO_DB_USER=redditwatch \
+#   PEDRO_DB_SCHEMAS="public redditwatch socialwatch" \
+#   OPENBAO_PATH=apps/redditwatch-db ./scripts/pedro-db-create-app-user.sh
 #
 # WHY: pedro-twitch, pedro-keepalive and postgres-exporter-chatbot all log in
 # as the `postgres` superuser, and that password was the literal word
@@ -10,9 +15,9 @@ set -euo pipefail
 # password lives in OpenBAO, so a rebuilt cluster can get it back.
 #
 # The bot runs its goose migrations at startup, which ALTER its tables, so
-# `pedro` must OWN them, not just read and write them. This script moves the
-# tables, views, sequences and functions in the `public` schema of $DB_NAME
-# from `postgres` to `pedro`. The superuser keeps full access, so nothing
+# the app user must OWN them, not just read and write them. This script moves
+# the tables, views, sequences and functions in $DB_SCHEMAS of $DB_NAME from
+# `postgres` to the app user, and hands it every schema except `public`. The superuser keeps full access, so nothing
 # running today is affected.
 #
 # What it does NOT do: change pedro-secrets, restart any app, or change the
@@ -37,6 +42,8 @@ NAMESPACE="${PEDRO_DB_NAMESPACE:-chatbot}"
 CLUSTER="${PEDRO_DB_CLUSTER:-pedro-db}"
 DB_NAME="${PEDRO_DB_NAME:-postgres}"     # the bots' 12 tables live here, not in `pedro`
 APP_USER="${PEDRO_DB_USER:-pedro}"
+DB_SCHEMAS="${PEDRO_DB_SCHEMAS:-public}"  # space-separated
+SCHEMA_ARRAY="ARRAY['$(echo "$DB_SCHEMAS" | sed "s/ \{1,\}/','/g")']"
 DB_HOST="${PEDRO_DB_HOST:-postgres.${NAMESPACE}.svc.cluster.local}"
 DB_PORT="${PEDRO_DB_PORT:-5432}"
 DRY_RUN="${DRY_RUN:-0}"
@@ -53,7 +60,7 @@ warn() { echo -e "      ${YELLOW}! $*${NC}"; }
 
 echo "=== pedro-db app user ==="
 echo "  Cluster:  ${NAMESPACE}/${CLUSTER}, database ${DB_NAME}"
-echo "  User:     ${APP_USER}"
+echo "  User:     ${APP_USER}, schemas ${DB_SCHEMAS}"
 echo "  OpenBAO:  ${VAULT_ADDR}  ${MOUNT}/${SECRET_PATH}"
 echo ""
 
@@ -75,13 +82,13 @@ psql_su() {   # psql as the superuser over the pod's local socket; SQL on stdin
         psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -qtA "$@"
 }
 
-echo "[2/4] Objects to hand over in ${DB_NAME}.public"
-psql_su <<'SQL'
+echo "[2/4] Objects to hand over in ${DB_NAME} (${DB_SCHEMAS})"
+psql_su <<SQL
 SELECT '      ' || CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'table'
        WHEN 'v' THEN 'view' WHEN 'm' THEN 'matview' WHEN 'S' THEN 'sequence' END
-       || ' ' || c.relname || ' (owner ' || pg_get_userbyid(c.relowner) || ')'
+       || ' ' || n.nspname || '.' || c.relname || ' (owner ' || pg_get_userbyid(c.relowner) || ')'
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S')
+WHERE n.nspname = ANY(${SCHEMA_ARRAY}) AND c.relkind IN ('r','p','v','m','S')
   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
 ORDER BY 1;
 SQL
@@ -142,15 +149,21 @@ SELECT format('CREATE ROLE %I LOGIN', '${APP_USER}')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_USER}') \gexec
 ALTER ROLE "${APP_USER}" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'pw';
 GRANT CONNECT ON DATABASE "${DB_NAME}" TO "${APP_USER}";
-GRANT USAGE, CREATE ON SCHEMA public TO "${APP_USER}";
 DO \$\$
 DECLARE r record;
 BEGIN
+  FOR r IN SELECT nspname FROM pg_namespace WHERE nspname = ANY(${SCHEMA_ARRAY}) LOOP
+    IF r.nspname = 'public' THEN
+      EXECUTE format('GRANT USAGE, CREATE ON SCHEMA public TO %I', '${APP_USER}');
+    ELSE
+      EXECUTE format('ALTER SCHEMA %I OWNER TO %I', r.nspname, '${APP_USER}');
+    END IF;
+  END LOOP;
   -- Tables first: owned sequences (serial/identity) follow their table.
   FOR r IN
     SELECT c.oid::regclass AS obj, c.relkind
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S')
+    WHERE n.nspname = ANY(${SCHEMA_ARRAY}) AND c.relkind IN ('r','p','v','m','S')
       AND pg_get_userbyid(c.relowner) = 'postgres'
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
     ORDER BY (c.relkind = 'S')
@@ -166,7 +179,7 @@ BEGIN
   FOR r IN
     SELECT p.oid::regprocedure AS obj, p.prokind
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND pg_get_userbyid(p.proowner) = 'postgres'
+    WHERE n.nspname = ANY(${SCHEMA_ARRAY}) AND pg_get_userbyid(p.proowner) = 'postgres'
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
   LOOP
     EXECUTE format('ALTER %s %s OWNER TO %I',
@@ -176,7 +189,7 @@ END
 \$\$;
 SQL
 } | psql_su
-ok "role ${APP_USER} owns the objects in ${DB_NAME}.public"
+ok "role ${APP_USER} owns the objects in ${DB_NAME} (${DB_SCHEMAS})"
 
 # Log in as the new user over TCP, as the apps will. The password goes in on
 # stdin; PGPASSWORD exists only inside the pod's shell.
@@ -188,7 +201,5 @@ unset PASSWORD
 ok "${APP_USER} can log in and is not a superuser"
 
 echo ""
-echo -e "${GREEN}Done.${NC} Next, when you can re-auth the Twitch bot:"
-echo "  1. Point pedro-secrets.postgresUrl at the url field of ${MOUNT}/${SECRET_PATH}"
-echo "  2. Restart pedro-keepalive, then pedro-twitch"
-echo "  3. Rotate the postgres superuser password and update ${CLUSTER}-superuser"
+echo -e "${GREEN}Done.${NC} Next: point the app's database URL at the url field of"
+echo "  ${MOUNT}/${SECRET_PATH}, then restart the app."
