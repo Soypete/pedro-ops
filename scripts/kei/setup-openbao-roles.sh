@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Give each pedro-bots CronJob an OpenBao role that can read only its own Kei
-# token. Safe to rerun: it adds what is missing, never deletes, and leaves
-# anything that differs alone unless --update is given.
+# Give each pedro-bots CronJob and the Twitch bot (pedro-twitch) an OpenBao role
+# that can read only its own Kei token. Safe to rerun: it adds what is missing,
+# never deletes, and leaves anything that differs alone unless --update is given.
 #
 #   scripts/kei/setup-openbao-roles.sh            # preview; offline if no address is set
 #   export BAO_ADDR=https://HOST:8200             # then sign in: bao login
@@ -14,23 +14,27 @@
 # CLI's own environment (BAO_TOKEN, VAULT_TOKEN or a login).
 # This script never takes, reads or prints a token, and never reads a secret.
 #
-# Names and paths follow the chart: pedro-bots charts/pedro-agents at 418e4d3,
-# templates/_helpers.tpl and kei-accounts.yaml. Role, service account and Kei
-# principal share one name, pedro-bots-<job>. Research has no role: the chart
-# has no CronJob or service account for it. It runs by hand. Its token is at
-# secret/apps/kei/pedro-bots-research, key kei_runtime_token.
+# Role, policy, service account and Kei principal share one name. The jobs
+# (pedro-bots-<job>) follow pedro-bots charts/pedro-agents at 418e4d3,
+# templates/_helpers.tpl and kei-accounts.yaml. pedro-twitch is the service
+# account in iam_pedro charts/pedro-bots, release pedro, namespace chatbot.
+# Research has no role: its chart has no CronJob or service account for it. It
+# runs by hand. Its token is at secret/apps/kei/pedro-bots-research, key
+# kei_runtime_token.
 set -euo pipefail
 
-JOBS=(monitor suggest social cfp)
+PRINCIPALS=(pedro-bots-monitor pedro-bots-suggest pedro-bots-social pedro-bots-cfp pedro-twitch)
+TWITCH_NAMESPACE=chatbot
 
-# job|app secrets the chart injects when vault.enabled is on. The chart gives
-# every job all three, and a pod does not start if it may not read one of them.
+# principal|app secrets the pedro-agents chart injects when vault.enabled is on.
+# It gives every job all three, and a pod does not start if it may not read one
+# of them. A principal without a row (pedro-twitch) gets none.
 # Only used with --with-app-secrets.
 APP_SECRETS=(
-	"monitor|apps/redditwatch apps/discord apps/supabase"
-	"suggest|apps/redditwatch apps/discord apps/supabase"
-	"social|apps/redditwatch apps/discord apps/supabase"
-	"cfp|apps/redditwatch apps/discord apps/supabase"
+	"pedro-bots-monitor|apps/redditwatch apps/discord apps/supabase"
+	"pedro-bots-suggest|apps/redditwatch apps/discord apps/supabase"
+	"pedro-bots-social|apps/redditwatch apps/discord apps/supabase"
+	"pedro-bots-cfp|apps/redditwatch apps/discord apps/supabase"
 )
 
 # 10 minutes. The injector runs as an init container only
@@ -45,10 +49,11 @@ usage: $0 [--apply [--update] | --check] [options]
   --apply              create missing policies and roles
   --update             with --apply: also overwrite the ones that differ
   --check              read everything back; exit 1 if anything is missing or differs
-  --with-app-secrets   also allow the app secrets the chart needs with vault.enabled=true
-  --namespace NAME     Helm release namespace (default redditwatch)
+  --with-app-secrets   also allow the app secrets the jobs need with vault.enabled=true
+  --namespace NAME     namespace of the pedro-bots jobs (default redditwatch);
+                       pedro-twitch is always in $TWITCH_NAMESPACE
   --auth-mount PATH    Kubernetes auth mount (default kubernetes)
-  --kv-mount PATH      KV v2 mount (default secret; the chart hardcodes it for Kei tokens)
+  --kv-mount PATH      KV v2 mount (default secret; the charts hardcode it for Kei tokens)
 EOF
 }
 die() { echo "$*" >&2; exit 1; }
@@ -85,41 +90,53 @@ for mount in "$auth_mount" "$kv_mount"; do
 	[[ $mount =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]] || bad_usage "mounts must be plain paths without wildcards or outer slashes"
 done
 
-# Every object is "kind|job". Policies come before the role that names them.
+app_paths() { # principal; prints nothing when it has no app secrets
+	local row
+	for row in "${APP_SECRETS[@]}"; do
+		if [ "${row%%|*}" = "$1" ]; then echo "${row#*|}"; fi
+	done
+}
+gets_app_policy() { $app_secrets && [ -n "$(app_paths "$1")" ]; }
+
+namespace_of() { # principal
+	case "$1" in
+	pedro-twitch) echo "$TWITCH_NAMESPACE" ;;
+	*) echo "$namespace" ;;
+	esac
+}
+
+# Every object is "kind|principal". Policies come before the role that names them.
 objects=()
-for job in "${JOBS[@]}"; do
-	objects+=("policy|$job")
-	if $app_secrets; then objects+=("app-policy|$job"); fi
-	objects+=("role|$job")
+for principal in "${PRINCIPALS[@]}"; do
+	objects+=("policy|$principal")
+	if gets_app_policy "$principal"; then objects+=("app-policy|$principal"); fi
+	objects+=("role|$principal")
 done
 
-name_of() { # kind job
+name_of() { # kind principal
 	case "$1" in
-	policy) echo "pedro-bots-$2" ;;
-	app-policy) echo "pedro-bots-$2-apps" ;;
-	role) echo "auth/$auth_mount/role/pedro-bots-$2" ;;
+	policy) echo "$2" ;;
+	app-policy) echo "$2-apps" ;;
+	role) echo "auth/$auth_mount/role/$2" ;;
 	esac
 }
 
 allow_read() { printf 'path "%s/data/%s" {\n  capabilities = ["read"]\n}\n' "$kv_mount" "$1"; }
 
-wanted() { # kind job
-	local row path policies
+wanted() { # kind principal
+	local path policies
 	case "$1" in
-	policy) allow_read "apps/kei/pedro-bots-$2" ;;
+	policy) allow_read "apps/kei/$2" ;;
 	app-policy)
-		for row in "${APP_SECRETS[@]}"; do
-			[ "${row%%|*}" = "$2" ] || continue
-			for path in ${row#*|}; do allow_read "$path"; done
-		done ;;
+		for path in $(app_paths "$2"); do allow_read "$path"; done ;;
 	role)
-		policies=pedro-bots-$2
-		if $app_secrets; then policies+=",pedro-bots-$2-apps"; fi
+		policies=$2
+		if gets_app_policy "$2"; then policies+=",$2-apps"; fi
 		# The empty and zero fields are ones that could widen access or
 		# lengthen the token, so a role that sets them counts as different.
 		cat <<EOF
-bound_service_account_names=pedro-bots-$2
-bound_service_account_namespaces=$namespace
+bound_service_account_names=$2
+bound_service_account_namespaces=$(namespace_of "$2")
 bound_service_account_namespace_selector=
 audience=
 token_policies=$policies
@@ -157,7 +174,7 @@ trap 'rm -f "$errors"' EXIT
 # Sets state (found, missing or error) and, when found, have. Only the CLI's
 # own "not there" messages count as missing: a denied or failed read must not
 # look like something to create.
-fetch() { # kind job
+fetch() { # kind principal
 	local name; name=$(name_of "$1" "$2")
 	state=found
 	if [ "$1" = role ]; then
@@ -169,7 +186,7 @@ fetch() { # kind job
 	if [ "$state" = error ] && grep -qE 'No value found at|No policy named' "$errors"; then state=missing; fi
 }
 
-write_object() { # kind job
+write_object() { # kind principal
 	local name line fields=()
 	name=$(name_of "$1" "$2")
 	if [ "$1" = role ]; then
@@ -203,11 +220,11 @@ fi
 # first write.
 failed=false differs=0 to_write=()
 for object in "${objects[@]}"; do
-	kind=${object%%|*} job=${object#*|}
-	want=$(wanted "$kind" "$job")
-	label="${kind/app-/} $(name_of "$kind" "$job")"
+	kind=${object%%|*} principal=${object#*|}
+	want=$(wanted "$kind" "$principal")
+	label="${kind/app-/} $(name_of "$kind" "$principal")"
 	state=unknown have=
-	if $online; then fetch "$kind" "$job"; fi
+	if $online; then fetch "$kind" "$principal"; fi
 	if [ "$state" = error ]; then
 		echo "cannot read $label:" >&2
 		cat "$errors" >&2
@@ -243,9 +260,9 @@ apply)
 		die "$differs already exist and differ. Nothing was written. Review the diff, then add --update to overwrite."
 	fi
 	for object in "${to_write[@]}"; do
-		kind=${object%%|*} job=${object#*|}
-		label="${kind/app-/} $(name_of "$kind" "$job")"
-		write_object "$kind" "$job" || die "failed: $label. Stopped; rerun to continue."
+		kind=${object%%|*} principal=${object#*|}
+		label="${kind/app-/} $(name_of "$kind" "$principal")"
+		write_object "$kind" "$principal" || die "failed: $label. Stopped; rerun to continue."
 		echo "written: $label"
 	done
 	echo "Done. Verify with --check and the same options." ;;
